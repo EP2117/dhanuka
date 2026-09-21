@@ -15,6 +15,8 @@ use Session;
 use App\Exports\SOProductExport;
 use Maatwebsite\Excel\Facades\Excel;
 use Illuminate\Support\Facades\Hash;
+use App\Services\ActivityBulkLogger;
+use App\Helper\ActivityDiffHelper;
 
 class OrderController extends Controller
 {
@@ -178,6 +180,17 @@ class OrderController extends Controller
                     
         }
 
+        ActivityBulkLogger::add(
+            'created',
+            'Order',
+            $order->id,
+            Auth::user()->id,
+            NULL,
+            NULL,
+            //$p->toArray(),
+            'New order, '.$order->order_no.', is created.'
+        );
+
         $status = "success";
         $order_id = $order->id;
         return compact('status','order_id');
@@ -194,6 +207,7 @@ class OrderController extends Controller
     {
 
         $order = Order::find($id);
+        $original = $order->getOriginal();
         $order->order_no = $request->order_no;
         $order->order_date = $request->order_date;
         //$order->warehouse_id = Auth::user()->warehouse_id;
@@ -210,6 +224,38 @@ class OrderController extends Controller
         $order->updated_by = Auth::user()->id;  
         $order->remark = $request->remark;      
         $order->save();
+
+        $product_before = DB::table('product_order as sp')
+                                ->leftjoin('products as p', 'p.id', '=', 'sp.product_id')
+                                ->leftJoin('uoms as u', 'u.id', '=', 'sp.uom_id')
+                                ->where('sp.order_id', $order->id)
+                                ->select([
+                                    'sp.id as pivot_id',
+                                    'p.product_name',
+                                    'u.uom_name',
+                                    'sp.product_quantity',
+                                    'sp.rate',
+                                    'sp.actual_rate',
+                                    'sp.discount',
+                                    'sp.other_discount',
+                                    'sp.is_foc'
+                                ])
+                                ->get()
+                                ->mapWithKeys(function ($row) {
+
+                                    return [
+                                        $row->product_name.'_rid_'.$row->pivot_id => [
+                                            'uom_name' => $row->uom_name,
+                                            'product_quantity' => $row->product_quantity,
+                                            'rate' => $row->rate,
+                                            'actual_rate' => $row->actual_rate,
+                                            'discount' => $row->discount,
+                                            'other_discount' => $row->other_discount,
+                                            'is_foc' => $row->is_foc
+                                        ]
+                                    ];
+                                })
+                                ->toArray();
         
         $ex_pivot_arr = $request->ex_product_pivot;
 
@@ -243,6 +289,56 @@ class OrderController extends Controller
 
                 
             }
+        }
+
+
+        $product_after = DB::table('product_order as sp')
+                                ->leftjoin('products as p', 'p.id', '=', 'sp.product_id')
+                                ->leftJoin('uoms as u', 'u.id', '=', 'sp.uom_id')
+                                ->where('sp.order_id', $order->id)
+                                ->select([
+                                    'sp.id as pivot_id',
+                                    'p.product_name',
+                                    'u.uom_name',
+                                    'sp.product_quantity',
+                                    'sp.rate',
+                                    'sp.actual_rate',
+                                    'sp.discount',
+                                    'sp.other_discount',
+                                    'sp.is_foc'
+                                ])
+                                ->get()
+                                ->mapWithKeys(function ($row) {
+
+                                    return [
+                                        $row->product_name.'_rid_'.$row->pivot_id => [
+                                            'uom_name' => $row->uom_name,
+                                            'product_quantity' => $row->product_quantity,
+                                            'rate' => $row->rate,
+                                            'actual_rate' => $row->actual_rate,
+                                            'discount' => $row->discount,
+                                            'other_discount' => $row->other_discount,
+                                            'is_foc' => $row->is_foc
+                                        ]
+                                    ];
+                                })
+                                ->toArray();
+
+        $builder = (new ActivityDiffHelper())
+                    ->attributes($order,$original)
+                    ->belongsToMany('products', $product_before, $product_after);
+
+        $log = $builder->build();
+        if(!empty($log['new']) || !empty($log['old'])) {
+            ActivityBulkLogger::add(
+                'updated',
+                'Order',
+                $order->id,
+                auth()->id(),
+                $log['old'],
+                $log['new'],
+                'Order, '.$order->order_no.', is updated.'
+            );
         }
 
         $status = "success";        
@@ -297,8 +393,20 @@ class OrderController extends Controller
             return response(['message' => 'Cannot delete! Already approved this order.']);
         } else {
             $order = Order::find($id);
+            $order_no = $order->order_no;
             $order->products()->detach();
             $order->delete();
+
+            ActivityBulkLogger::add(
+                'deleted',
+                'Order',
+                $id,
+                Auth::user()->id,
+                NULL,
+                NULL,
+                'Order, '.$order_no.', is deleted.'
+            );
+            
             return response(['message' => 'Success! Sale Order has been deleted.']);    
         }
     }

@@ -198,6 +198,8 @@ Route::group(['prefix' => '',  'middleware' => 'auth'], function () {
 
     Route::resource('sale_advance', 'SaleAdvanceController');
     Route::resource('purchase_advance', 'PurchaseAdvanceController');
+
+    Route::get('activity_log/detail/{id}', 'ActivityLogController@getDetails');
     //Route for Import (Migration)
     Route::post('/import/uom', 'UomController@import');
     Route::post('/import/brand', 'BrandController@import');
@@ -299,6 +301,8 @@ Route::group(['prefix' => '',  'middleware' => 'auth'], function () {
         Route::get('reorder_level_export', ['App\Http\Controllers\ProductTransitionController', 'getReorderLevelReport'])->name('reorder_level_export');
     });
     Route::group(['prefix' => 'report'], function () {
+
+        Route::get('user_activity_logs', 'ActivityLogController@getActivityLogs');
 
         Route::get('get_purchase_credit_note_report', ['App\Http\Controllers\PurchaseCreditNoteController', 'getPurchaseCreditNoteReport']);
         Route::get('get_purchase_credit_note_product_wise', ['App\Http\Controllers\PurchaseCreditNoteController', 'getPurchaseCreditNoteProductWiseReport']);

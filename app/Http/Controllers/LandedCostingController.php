@@ -9,6 +9,8 @@ use App\LandedCosting;
 use Carbon\Carbon;
 use Maatwebsite\Excel\Facades\Excel;
 use App\Exports\ProductCostingExport;
+use App\Services\ActivityBulkLogger;
+use App\Helper\ActivityDiffHelper;
 use App\Product;
 use App\User;
 use DB;
@@ -95,6 +97,18 @@ class LandedCostingController extends Controller
 
             $status = "success";
             $costing_id = $obj->id;
+
+            ActivityBulkLogger::add(
+                'created',
+                'LandedCosting',
+                $obj->id,
+                Auth::user()->id,
+                NULL,
+                NULL,
+                //$p->toArray(),
+                'Product Costing, '.$obj->landed_costing_no.', is created.'
+            );
+
             DB::commit();
             return compact('status','costing_id');
             // all good
@@ -113,6 +127,7 @@ class LandedCostingController extends Controller
         try {
             
             $obj = LandedCosting::find($id);
+            $original = $obj->getOriginal();
 	        //$obj->landed_costing_no = $cost_no;
 	        $obj->shipping_method = $request->shipping_method;
 	        $obj->supplier_id = $request->supplier_id;
@@ -148,6 +163,46 @@ class LandedCostingController extends Controller
 
 	        $obj->save();
 
+            $product_before = DB::table('product_landed_costing as c')
+                                ->leftjoin('products as p', 'p.id', '=', 'c.product_id')
+                                ->where('c.landed_costing_id', $obj->id)
+                                ->select([
+                                    'c.id as pivot_id',
+                                    'p.product_name',
+                                    'c.total_ctn', 
+                                    'c.pcs_per_ctn', 
+                                    'c.total_pcs', 
+                                    'c.rmb_rate', 
+                                    'c.total_rmb', 
+                                    'c.mmk_per_rmb', 
+                                    'c.mmk_rate', 
+                                    'c.duty_charges', 
+                                    'c.landed_cost_per_product', 
+                                    'c.cost', 
+                                    'c.total_cost'
+                                ])
+                                ->get()
+                                ->mapWithKeys(function ($row) {
+
+                                    return [
+                                        $row->product_name.'_rid_'.$row->pivot_id => [
+
+                                            'total_ctn' => $row->total_ctn,
+                                            'pcs_per_ctn' => $row->pcs_per_ctn, 
+                                            'total_pcs' => $row->total_pcs, 
+                                            'rmb_rate' => $row->rmb_rate, 
+                                            'total_rmb' => $row->total_rmb, 
+                                            'mmk_per_rmb' => $row->mmk_per_rmb, 
+                                            'mmk_rate' => $row->mmk_rate, 
+                                            'duty_charges' => $row->duty_charges, 
+                                            'landed_cost_per_product' => $row->landed_cost_per_product, 
+                                            'cost', => $row->cost, 
+                                            'total_cost' => $row->total_cost,
+                                        ]
+                                    ];
+                                })
+                                ->toArray();
+
 	        $obj->products()->detach();
 
 	        //dd($request->product);
@@ -158,6 +213,64 @@ class LandedCostingController extends Controller
 
             $status = "success";
             $costing_id = $obj->id;
+
+            $product_after = DB::table('product_landed_costing as c')
+                                ->leftjoin('products as p', 'p.id', '=', 'c.product_id')
+                                ->where('c.landed_costing_id', $obj->id)
+                                ->select([
+                                    'c.id as pivot_id',
+                                    'p.product_name',
+                                    'c.total_ctn', 
+                                    'c.pcs_per_ctn', 
+                                    'c.total_pcs', 
+                                    'c.rmb_rate', 
+                                    'c.total_rmb', 
+                                    'c.mmk_per_rmb', 
+                                    'c.mmk_rate', 
+                                    'c.duty_charges', 
+                                    'c.landed_cost_per_product', 
+                                    'c.cost', 
+                                    'c.total_cost'
+                                ])
+                                ->get()
+                                ->mapWithKeys(function ($row) {
+
+                                    return [
+                                        $row->product_name.'_rid_'.$row->pivot_id => [
+
+                                            'total_ctn' => $row->total_ctn,
+                                            'pcs_per_ctn' => $row->pcs_per_ctn, 
+                                            'total_pcs' => $row->total_pcs, 
+                                            'rmb_rate' => $row->rmb_rate, 
+                                            'total_rmb' => $row->total_rmb, 
+                                            'mmk_per_rmb' => $row->mmk_per_rmb, 
+                                            'mmk_rate' => $row->mmk_rate, 
+                                            'duty_charges' => $row->duty_charges, 
+                                            'landed_cost_per_product' => $row->landed_cost_per_product, 
+                                            'cost', => $row->cost, 
+                                            'total_cost' => $row->total_cost,
+                                        ]
+                                    ];
+                                })
+                                ->toArray();
+
+            $builder = (new ActivityDiffHelper())
+                    ->attributes($obj,$original)
+                    ->belongsToMany('products', $product_before, $product_after);
+
+            $log = $builder->build();
+            if(!empty($log['new']) || !empty($log['old'])) {
+                ActivityBulkLogger::add(
+                    'updated',
+                    'LandedCosting',
+                    $obj->id,
+                    auth()->id(),
+                    $log['old'],
+                    $log['new'],
+                    'Product Costing, '.$obj->landed_costing_no.', is updated.'
+                );
+            }
+
             DB::commit();
             return compact('status','costing_id');
             // all good
@@ -301,9 +414,21 @@ class LandedCostingController extends Controller
     {
         $obj = LandedCosting::find($id);
 
+        $costing_no = $obj->landed_costing_no;
+
         $obj->products()->detach();
 
         $obj->delete();
+
+        ActivityBulkLogger::add(
+            'deleted',
+            'LandedCosting',
+            $id,
+            Auth::user()->id,
+            NULL,
+            NULL,
+            'Product Costing, '.$costing_no.', is deleted.'
+        );
         return response(['message' => 'delete successful']);
     }
 }

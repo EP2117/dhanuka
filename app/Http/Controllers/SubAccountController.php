@@ -8,6 +8,8 @@ use App\SubAccount;
 use App\AccountGroup;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use App\Services\ActivityBulkLogger;
+use App\Helper\ActivityDiffHelper;
 
 class SubAccountController extends Controller
 {
@@ -49,13 +51,24 @@ class SubAccountController extends Controller
         return response()->json($sub_account);
     }
     public function store(Request  $request){
-        SubAccount::create([
-            'sub_account_name'=>$request->sub_account_name,
-            'account_group_id'=>$request->account_group,
-            'account_head_id'=>$request->account_head,
-            'account_type_id'=>$request->account_type,
-            'created_by'=>Auth::user()->id,
-        ]);
+        $obj =  SubAccount::create([
+                    'sub_account_name'=>$request->sub_account_name,
+                    'account_group_id'=>$request->account_group,
+                    'account_head_id'=>$request->account_head,
+                    'account_type_id'=>$request->account_type,
+                    'created_by'=>Auth::user()->id,
+                ]);
+
+        ActivityBulkLogger::add(
+            'created',
+            'SubAccount',
+            $obj->id,
+            Auth::user()->id,
+            NULL,
+            NULL,
+            //$user->toArray(),
+            'New sub-account, '.$obj->sub_account_name.', is created.'
+        );
         return response()->json(['status'=>'success']);
     }
     public function edit($id){
@@ -63,24 +76,63 @@ class SubAccountController extends Controller
         return compact('sub_account');
     }
     public function update($id,Request  $request){
-        SubAccount::whereId($id)->update([
+        $obj = SubAccount::find($id);
+        $original = $obj->getOriginal();
+        $obj->update([
             'sub_account_name'=>$request->sub_account_name,
             'account_group_id'=>$request->account_group,
             'account_head_id'=>$request->account_head,
             'account_type_id'=>$request->account_type,
             'updated_by'=>Auth::user()->id,
         ]);
+
+        $builder = (new ActivityDiffHelper())
+                    ->attributes($obj,$original);
+
+        $log = $builder->build();
+        if(!empty($log['new']) || !empty($log['old'])) {
+            ActivityBulkLogger::add(
+                'updated',
+                'SubAccount',
+                $obj->id,
+                auth()->id(),
+                $log['old'],
+                $log['new'],
+                'sub-account is updated.'
+            );
+        }
         return response()->json(['status'=>'success']);
 
     }
     public function ChangeStatus($id, $status)
     {
         $active = $status == "active" ? '1' : '0';
-        $sub_account=SubAccount::whereId($id)->update(['is_active'=>$active]);
+        $sub_account= SubAccount::find($id);
+        $sub_account->update(['is_active'=>$active]);
+        ActivityBulkLogger::add(
+            'status_changed',
+            'SubAccount',
+            $id,
+            Auth::user()->id,
+            NULL,
+            NULL,
+            'Sub-account, '.$sub_account->sub_account_name.', is changed to '.$status.'.'
+        );
         return response(compact('sub_account'), 200);
     }
     public function destroy($id){
-        SubAccount::whereId($id)->delete();
+        $obj = SubAccount::find($id);
+        $name = $obj->sub_account_name;
+        ActivityBulkLogger::add(
+            'deleted',
+            'SubAccount',
+            $id,
+            Auth::user()->id,
+            NULL,
+            NULL,
+            'Sub-account, '.$name.', is deleted.'
+        );
+        $obj->delete();
     }
     public function getSubAccount($type){
         if($type==="debit"){

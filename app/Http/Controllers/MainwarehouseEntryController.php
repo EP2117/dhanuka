@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
+use App\Services\ActivityBulkLogger;
+use App\Helper\ActivityDiffHelper;
 use App\MainwarehouseEntry;
 use App\ProductTransition;
 use App\Product;
@@ -158,6 +160,17 @@ class MainwarehouseEntryController extends Controller
         	$obj->save();
         }
 
+        ActivityBulkLogger::add(
+            'created',
+            'MainwarehouseEntry',
+            $entry->id,
+            Auth::user()->id,
+            NULL,
+            NULL,
+            //$p->toArray(),
+            'New entry, '.$entry->entry_no.', is created.'
+        );
+
         $status = "success";
         return compact('status');
 	}
@@ -189,11 +202,23 @@ class MainwarehouseEntryController extends Controller
                 }
             }
 
-            $entry = MainwarehouseEntry::find($id);;
+            $entry = MainwarehouseEntry::find($id);
+            $original = $entry->getOriginal();
             $entry->entry_date = $request->entry_date;
             $entry->reference_no = $request->reference_no;
             $entry->updated_by = Auth::user()->id;
             $entry->save();
+
+            $product_before = $entry->products()
+                                ->get()
+                                ->mapWithKeys(function ($row) {
+                                    return [
+                                                $row->product_name.'_rid_'.$row->pivot->id => [
+                                                    'product_quantity' => $row->pivot->product_quantity,
+                                                ]
+                                            ];
+                                })
+                                ->toArray();
 
             $entry_id = $id;
 
@@ -258,6 +283,34 @@ class MainwarehouseEntryController extends Controller
                 }
             }
 
+            $product_after = $entry->products()
+                                ->get()
+                                ->mapWithKeys(function ($row) {
+                                    return [
+                                                $row->product_name.'_rid_'.$row->pivot->id => [
+                                                    'product_quantity' => $row->pivot->product_quantity,
+                                                ]
+                                            ];
+                                })
+                                ->toArray();
+
+            $builder = (new ActivityDiffHelper())
+                    ->attributes($entry,$original)
+                    ->belongsToMany('products', $product_before, $product_after);
+
+            $log = $builder->build();
+            if(!empty($log['new']) || !empty($log['old'])) {
+                ActivityBulkLogger::add(
+                    'updated',
+                    'MainwarehouseEntry',
+                    $entry->id,
+                    auth()->id(),
+                    $log['old'],
+                    $log['new'],
+                    'Main Warehouse Entry, '.$entry->entry_no.', is updated.'
+                );
+            }
+
             $status = "success";
             return compact('status');
        /* }
@@ -280,6 +333,7 @@ class MainwarehouseEntryController extends Controller
     public function destroy($id)
     {
         $entry = MainwarehouseEntry::find($id);
+        $entry_no = $entry->entry_no;
         //remove relations
         $entry->products()->detach();        
 
@@ -289,6 +343,16 @@ class MainwarehouseEntryController extends Controller
                     ->delete();
         //delete entry
         $entry->delete();
+
+        ActivityBulkLogger::add(
+            'deleted',
+            'MainwarehouseEntry',
+            $id,
+            Auth::user()->id,
+            NULL,
+            NULL,
+            'Main Warehouse Entry, '.$entry_no.', is deleted.'
+        );
 
         return response(['message' => 'delete successful']);
     }

@@ -20,6 +20,8 @@ use App\Exports\DailyPurchaseProductExport;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Carbon;
 use Maatwebsite\Excel\Facades\Excel;
+use App\Services\ActivityBulkLogger;
+use App\Helper\ActivityDiffHelper;
 
 class PurchaseInvoiceController extends Controller
 {
@@ -68,7 +70,7 @@ class PurchaseInvoiceController extends Controller
         $data=$data->orderBy('id','desc')->paginate(15);
         return compact('data');
     }
-    public function store(Request  $request){
+    public function store(Request  $request) {
         // dd($request->all());
         DB::beginTransaction();
 
@@ -169,6 +171,7 @@ class PurchaseInvoiceController extends Controller
                                 ->select(DB::raw("SUM(CASE  WHEN amount IS NOT NULL AND advance_type='in' THEN amount ELSE 0 END)  as advance_amount_in, SUM(CASE  WHEN amount IS NOT NULL AND advance_type='out' THEN amount ELSE 0 END)  as advance_amount_out"))
                                 ->where('supplier_id','=',$request->supplier_id)
                                 ->first();
+
                     if(!empty($advance)) {
                         $in = $advance->advance_amount_in == NULL ? 0 : $advance->advance_amount_in;
                         $out = $advance->advance_amount_out == NULL ? 0 : $advance->advance_amount_out;
@@ -220,9 +223,9 @@ class PurchaseInvoiceController extends Controller
                     }
                     else if(($supplier_advance > $request->pay_amount) || $supplier_advance == $request->pay_amount) {
                         AccountTransition::create([
-                                    'sub_account_id' => config('global.purchase'),
-                                    'account_group_id' => $p->account_group_id,
-                                    'cash_bank_sub_account_id' => $p->sub_account_id,
+                                    'sub_account_id' => 6,
+                                    'account_group_id' => 1,
+                                    'cash_bank_sub_account_id' => 6,
                                     'transition_date' => $p->invoice_date,
                                     'purchase_id' => $p->id,
                                     'supplier_id'=>$p->supplier_id,
@@ -230,7 +233,7 @@ class PurchaseInvoiceController extends Controller
                                     'description'=> '',
                                     'is_cashbook' => 0,
                                     'status'=>'purchase',
-                                    'debit' => (int)$p->pay_amount+ (int)$p->balance_amount,
+                                    'debit' => $request->pay_amount,
                                     'created_by' => Auth::user()->id,
                                     'updated_by' => Auth::user()->id,
                                 ]);
@@ -276,7 +279,26 @@ class PurchaseInvoiceController extends Controller
                             //add  in ledger
 
                             AccountTransition::create([
-                                    'sub_account_id' => $p->payment_type == 'cash' ? $this->cash_purchase : $this->purchase_advance,
+                                    /*'sub_account_id' => $p->payment_type == 'cash' ? $this->cash_purchase : $this->purchase_advance,
+                                    'account_group_id' => $p->account_group_id,
+                                    'cash_bank_sub_account_id' => $p->sub_account_id,*/
+                                    'sub_account_id' => $this->purchase_advance,
+                                    'account_group_id' => 1,
+                                    'cash_bank_sub_account_id' => $this->purchase_advance,
+                                    'transition_date' => $p->invoice_date,
+                                    'purchase_id' => $p->id,
+                                    'supplier_id'=>$p->supplier_id,
+                                    'vochur_no'=>$invoice_no,
+                                    'description'=> '',
+                                    'is_cashbook' => 0,
+                                    'status'=>'purchase',
+                                    'debit' => $supplier_advance,
+                                    'created_by' => Auth::user()->id,
+                                    'updated_by' => Auth::user()->id,
+                                ]);
+
+                            AccountTransition::create([
+                                    'sub_account_id' => config('global.purchase'),
                                     'account_group_id' => $p->account_group_id,
                                     'cash_bank_sub_account_id' => $p->sub_account_id,
                                     'transition_date' => $p->invoice_date,
@@ -286,23 +308,8 @@ class PurchaseInvoiceController extends Controller
                                     'description'=> '',
                                     'is_cashbook' => 0,
                                     'status'=>'purchase',
-                                    'credit' => $paid_amt,
-                                    'created_by' => Auth::user()->id,
-                                    'updated_by' => Auth::user()->id,
-                                ]);
-
-                            AccountTransition::create([
-                                    'sub_account_id' => config('global.purchase'),
-                                    'account_group_id' => $p->account_group_id,
-                                    'cash_bank_sub_account_id' => config('global.purchase'),
-                                    'transition_date' => $p->invoice_date,
-                                    'purchase_id' => $p->id,
-                                    'supplier_id'=>$p->supplier_id,
-                                    'vochur_no'=>$invoice_no,
-                                    'description'=> '',
-                                    'is_cashbook' => 0,
-                                    'status'=>'purchase',
-                                    'debit' => (int)$p->pay_amount+ (int)$p->balance_amount,
+                                    //'debit' => (int)$p->pay_amount+ (int)$p->balance_amount,
+                                    'credit' => (int)$paid_amt,
                                     'created_by' => Auth::user()->id,
                                     'updated_by' => Auth::user()->id,
                                 ]);
@@ -391,10 +398,10 @@ class PurchaseInvoiceController extends Controller
                         }
                     }
                     else if(($supplier_advance_fx > $request->pay_amount_fx) || $supplier_advance_fx == $request->pay_amount_fx) {
-                        AccountTransition::create([
-                                    'sub_account_id' => config('global.purchase'),
-                                    'account_group_id' => $p->account_group_id,
-                                    'cash_bank_sub_account_id' => $p->sub_account_id,
+                            AccountTransition::create([
+                                    'sub_account_id' => 6,
+                                    'account_group_id' => 1,
+                                    'cash_bank_sub_account_id' => 6,
                                     'transition_date' => $p->invoice_date,
                                     'purchase_id' => $p->id,
                                     'supplier_id'=>$p->supplier_id,
@@ -402,10 +409,10 @@ class PurchaseInvoiceController extends Controller
                                     'description'=> '',
                                     'is_cashbook' => 0,
                                     'status'=>'purchase',
-                                    'debit' => (int)$p->pay_amount+ (int)$p->balance_amount,
+                                    'debit' => $request->pay_amount_fx * $request->currency_rate,
                                     'created_by' => Auth::user()->id,
                                     'updated_by' => Auth::user()->id,
-                                ]);                       
+                                ]);                     
 
                             //Start => sale advance amount first in first out process and calculate gain/loss
                             $p_adv = DB::table("purchase_advances")
@@ -570,7 +577,23 @@ class PurchaseInvoiceController extends Controller
                             //add  in ledger
 
                             AccountTransition::create([
-                                    'sub_account_id' => $p->payment_type == 'cash' ? $this->cash_purchase : $this->purchase_advance,
+                                    'sub_account_id' => $this->purchase_advance,
+                                    'account_group_id' => 1,
+                                    'cash_bank_sub_account_id' => $this->purchase_advance,
+                                    'transition_date' => $p->invoice_date,
+                                    'purchase_id' => $p->id,
+                                    'supplier_id'=>$p->supplier_id,
+                                    'vochur_no'=>$invoice_no,
+                                    'description'=> '',
+                                    'is_cashbook' => 0,
+                                    'status'=>'purchase',
+                                    'debit' => $supplier_advance_fx * $request->currency_rate,
+                                    'created_by' => Auth::user()->id,
+                                    'updated_by' => Auth::user()->id,
+                                ]);
+
+                            AccountTransition::create([
+                                    'sub_account_id' => config('global.purchase'),
                                     'account_group_id' => $p->account_group_id,
                                     'cash_bank_sub_account_id' => $p->sub_account_id,
                                     'transition_date' => $p->invoice_date,
@@ -581,22 +604,6 @@ class PurchaseInvoiceController extends Controller
                                     'is_cashbook' => 0,
                                     'status'=>'purchase',
                                     'credit' => $paid_amt,
-                                    'created_by' => Auth::user()->id,
-                                    'updated_by' => Auth::user()->id,
-                                ]);
-
-                            AccountTransition::create([
-                                    'sub_account_id' => config('global.purchase'),
-                                    'account_group_id' => $p->account_group_id,
-                                    'cash_bank_sub_account_id' => config('global.purchase'),
-                                    'transition_date' => $p->invoice_date,
-                                    'purchase_id' => $p->id,
-                                    'supplier_id'=>$p->supplier_id,
-                                    'vochur_no'=>$invoice_no,
-                                    'description'=> '',
-                                    'is_cashbook' => 0,
-                                    'status'=>'purchase',
-                                    'debit' => (int)$p->pay_amount+ (int)$p->balance_amount,
                                     'created_by' => Auth::user()->id,
                                     'updated_by' => Auth::user()->id,
                                 ]);
@@ -801,6 +808,18 @@ class PurchaseInvoiceController extends Controller
             }
             $status = "success";
             $purchase_id = $p->id;
+
+            ActivityBulkLogger::add(
+                'created',
+                'PurchaseInvoice',
+                $p->id,
+                Auth::user()->id,
+                NULL,
+                NULL,
+                //$p->toArray(),
+                'New purchase invoice, '.$p->invoice_no.', is created.'
+            );
+
             DB::commit();
             return compact('status','purchase_id');
         } catch (\Throwable $e) {
@@ -849,6 +868,7 @@ class PurchaseInvoiceController extends Controller
         }
 
         $p = PurchaseInvoice::find($id);
+        $original = $p->getOriginal();
         $old_sub_account_id=$p->payment_type=='credit' ? config('global.purchase_advance') :config('global.cash_purchase');
         //$p->invoice_no = $request->invoice_no;
         $p->reference_no = $request->reference_no;
@@ -992,7 +1012,7 @@ class PurchaseInvoiceController extends Controller
                         }
                     }
                     else if(($supplier_advance > $request->pay_amount) || $supplier_advance == $request->pay_amount) {
-                        AccountTransition::create([
+                        /*AccountTransition::create([
                                     'sub_account_id' => config('global.purchase'),
                                     'account_group_id' => $p->account_group_id,
                                     'cash_bank_sub_account_id' => $p->sub_account_id,
@@ -1004,6 +1024,21 @@ class PurchaseInvoiceController extends Controller
                                     'is_cashbook' => 0,
                                     'status'=>'purchase',
                                     'debit' => (int)$p->pay_amount+ (int)$p->balance_amount,
+                                    'created_by' => Auth::user()->id,
+                                    'updated_by' => Auth::user()->id,
+                                ]);*/
+                                AccountTransition::create([
+                                    'sub_account_id' => 6,
+                                    'account_group_id' => 1,
+                                    'cash_bank_sub_account_id' => 6,
+                                    'transition_date' => $p->invoice_date,
+                                    'purchase_id' => $p->id,
+                                    'supplier_id'=>$p->supplier_id,
+                                    'vochur_no'=>$invoice_no,
+                                    'description'=> '',
+                                    'is_cashbook' => 0,
+                                    'status'=>'purchase',
+                                    'debit' => (int)$p->pay_amount,
                                     'created_by' => Auth::user()->id,
                                     'updated_by' => Auth::user()->id,
                                 ]);
@@ -1049,9 +1084,12 @@ class PurchaseInvoiceController extends Controller
                             //add  in ledger
 
                             AccountTransition::create([
-                                    'sub_account_id' => $p->payment_type == 'cash' ? $this->cash_purchase : $this->purchase_advance,
+                                    /*'sub_account_id' => $p->payment_type == 'cash' ? $this->cash_purchase : $this->purchase_advance,
                                     'account_group_id' => $p->account_group_id,
-                                    'cash_bank_sub_account_id' => $p->sub_account_id,
+                                    'cash_bank_sub_account_id' => $p->sub_account_id,*/
+                                    'sub_account_id' => $this->purchase_advance,
+                                    'account_group_id' => 1,
+                                    'cash_bank_sub_account_id' => $this->purchase_advance,
                                     'transition_date' => $p->invoice_date,
                                     'purchase_id' => $p->id,
                                     'supplier_id'=>$p->supplier_id,
@@ -1059,7 +1097,7 @@ class PurchaseInvoiceController extends Controller
                                     'description'=> '',
                                     'is_cashbook' => 0,
                                     'status'=>'purchase',
-                                    'credit' => $paid_amt,
+                                    'debit' => $supplier_advance,
                                     'created_by' => Auth::user()->id,
                                     'updated_by' => Auth::user()->id,
                                 ]);
@@ -1075,7 +1113,8 @@ class PurchaseInvoiceController extends Controller
                                     'description'=> '',
                                     'is_cashbook' => 0,
                                     'status'=>'purchase',
-                                    'debit' => (int)$p->pay_amount+ (int)$p->balance_amount,
+                                    //'debit' => (int)$p->pay_amount+ (int)$p->balance_amount,
+                                    'credit'=>$paid_amt,
                                     'created_by' => Auth::user()->id,
                                     'updated_by' => Auth::user()->id,
                                 ]);
@@ -1180,10 +1219,10 @@ class PurchaseInvoiceController extends Controller
                         }
                     }
                     else if(($supplier_advance_fx > $request->pay_amount_fx) || $supplier_advance_fx == $request->pay_amount_fx) {
-                        AccountTransition::create([
-                                    'sub_account_id' => config('global.purchase'),
-                                    'account_group_id' => $p->account_group_id,
-                                    'cash_bank_sub_account_id' => $p->sub_account_id,
+                           AccountTransition::create([
+                                    'sub_account_id' => 6,
+                                    'account_group_id' => 1,
+                                    'cash_bank_sub_account_id' => 6,
                                     'transition_date' => $p->invoice_date,
                                     'purchase_id' => $p->id,
                                     'supplier_id'=>$p->supplier_id,
@@ -1191,10 +1230,10 @@ class PurchaseInvoiceController extends Controller
                                     'description'=> '',
                                     'is_cashbook' => 0,
                                     'status'=>'purchase',
-                                    'debit' => (int)$p->pay_amount+ (int)$p->balance_amount,
+                                    'debit' => $request->pay_amount_fx * $request->currency_rate,
                                     'created_by' => Auth::user()->id,
                                     'updated_by' => Auth::user()->id,
-                                ]);                       
+                                ]);                      
 
                             //Start => sale advance amount first in first out process and calculate gain/loss
                             $p_adv = DB::table("purchase_advances")
@@ -1358,9 +1397,9 @@ class PurchaseInvoiceController extends Controller
                             //add  in ledger
 
                             AccountTransition::create([
-                                    'sub_account_id' => $p->payment_type == 'cash' ? $this->cash_purchase : $this->purchase_advance,
-                                    'account_group_id' => $p->account_group_id,
-                                    'cash_bank_sub_account_id' => $p->sub_account_id,
+                                    'sub_account_id' => $this->purchase_advance,
+                                    'account_group_id' => 1,
+                                    'cash_bank_sub_account_id' => $this->purchase_advance,
                                     'transition_date' => $p->invoice_date,
                                     'purchase_id' => $p->id,
                                     'supplier_id'=>$p->supplier_id,
@@ -1368,7 +1407,7 @@ class PurchaseInvoiceController extends Controller
                                     'description'=> '',
                                     'is_cashbook' => 0,
                                     'status'=>'purchase',
-                                    'credit' => $paid_amt,
+                                    'debit' => $supplier_advance_fx * $request->currency_rate,
                                     'created_by' => Auth::user()->id,
                                     'updated_by' => Auth::user()->id,
                                 ]);
@@ -1384,7 +1423,8 @@ class PurchaseInvoiceController extends Controller
                                     'description'=> '',
                                     'is_cashbook' => 0,
                                     'status'=>'purchase',
-                                    'debit' => (int)$p->pay_amount+ (int)$p->balance_amount,
+                                    //'debit' => (int)$p->pay_amount+ (int)$p->balance_amount,
+                                    'credit' => $paid_amt,
                                     'created_by' => Auth::user()->id,
                                     'updated_by' => Auth::user()->id,
                                 ]);
@@ -1535,6 +1575,33 @@ class PurchaseInvoiceController extends Controller
                 //EP End
 
         }
+
+        $product_before = DB::table('product_purchase as pp')
+                                ->leftjoin('products as p', 'p.id', '=', 'pp.product_id')
+                                ->leftJoin('uoms as u', 'u.id', '=', 'pp.uom_id')
+                                ->where('pp.purchase_id', $p->id)
+                                ->select([
+                                    'pp.id as pivot_id',
+                                    'p.product_name',
+                                    'u.uom_name',
+                                    'pp.product_quantity',
+                                    'pp.price',
+                                    'pp.price_fx'
+                                ])
+                                ->get()
+                                ->mapWithKeys(function ($row) {
+
+                                    return [
+                                        $row->product_name.'_rid_'.$row->pivot_id => [
+                                            'uom_name' => $row->uom_name,
+                                            'product_quantity' => $row->product_quantity,
+                                            'price' => $row->price,
+                                            'price_fx' => $row->price_fx,
+                                        ]
+                                    ];
+                                })
+                                ->toArray();
+
         $ex_pivot_arr = $request->ex_product_pivot;
         //remove id in pivot that are removed in sale Form
         $results =array_diff($ex_pivot_arr,$request->product_pivot); //get id that are not in request pivot array
@@ -1635,10 +1702,55 @@ class PurchaseInvoiceController extends Controller
         }
 
         $status = "success";
+
+        $product_after  = DB::table('product_purchase as pp')
+                                ->leftjoin('products as p', 'p.id', '=', 'pp.product_id')
+                                ->leftJoin('uoms as u', 'u.id', '=', 'pp.uom_id')
+                                ->where('pp.purchase_id', $p->id)
+                                ->select([
+                                    'pp.id as pivot_id',
+                                    'p.product_name',
+                                    'u.uom_name',
+                                    'pp.product_quantity',
+                                    'pp.price',
+                                    'pp.price_fx'
+                                ])
+                                ->get()
+                                ->mapWithKeys(function ($row) {
+
+                                    return [
+                                        $row->product_name.'_rid_'.$row->pivot_id => [
+                                            'uom_name' => $row->uom_name,
+                                            'product_quantity' => $row->product_quantity,
+                                            'price' => $row->price,
+                                            'price_fx' => $row->price_fx,
+                                        ]
+                                    ];
+                                })
+                                ->toArray();
+
+        $builder = (new ActivityDiffHelper())
+                    ->attributes($p,$original)
+                    ->belongsToMany('products', $product_before, $product_after);
+
+        $log = $builder->build();
+        if(!empty($log['new']) || !empty($log['old'])) {
+            ActivityBulkLogger::add(
+                'updated',
+                'PurchaseInvoice',
+                $p->id,
+                auth()->id(),
+                $log['old'],
+                $log['new'],
+                'Purchase invoice, '.$p->invoice_no.', is updated.'
+            );
+        }
+
         return compact('status');
     }
     public function destroy($id){
         $p = PurchaseInvoice::find($id);
+        $invoice_no = $p->invoice_no;
         $p->products()->detach();
         DB::table('product_transitions')
             ->where('transition_type','in')
@@ -1688,6 +1800,16 @@ class PurchaseInvoiceController extends Controller
         DB::table('purchase_advances')
                 ->where('purchase_id', $id)
                 ->delete();
+
+        ActivityBulkLogger::add(
+            'deleted',
+            'PurchaseInvoice',
+            $id,
+            Auth::user()->id,
+            NULL,
+            NULL,
+            'Purchase invoice, '.$invoice_no.', is deleted.'
+        );
 
         return response(['message' => 'delete successful']);
     }

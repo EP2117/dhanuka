@@ -159,6 +159,8 @@ import Installer from './views/installer.vue';
 import InstallerForm from './views/installerForm.vue';
 import COGSReport from "./views/Report/cogsReport";
 
+import UserActivityLog from "./views/Report/userActivityLog";
+
 const routes = [
     {
       name: 'home',
@@ -814,6 +816,10 @@ const routes = [
   {
       path: "/report/cogs",
       component: COGSReport
+  },
+  {
+      path: "/report/activity-logs",
+      component: UserActivityLog
   },
   
 ];

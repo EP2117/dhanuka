@@ -119,7 +119,7 @@
                             <!--                                <span class="badge badge-danger">Inactive</span>-->
                             <!--                            </td>-->
                             <!--                            <td class="text-center"></td>-->
-                            <td class="text-left" v-if="user_role=='admin'">
+                            <td class="text-left" v-if="user_role=='admin' || user_role=='system'">
                                 <div class="dropdown">
                                     <a class="btn btn-sm btn-icon-only text-danger " href="#" role="button" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
                                         <i class="fas fa-ellipsis-v"></i>

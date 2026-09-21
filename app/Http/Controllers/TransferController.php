@@ -6,6 +6,8 @@ use App\Http\Traits\Report\GetReport;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Facades\Auth;
+use App\Services\ActivityBulkLogger;
+use App\Helper\ActivityDiffHelper;
 use App\Transfer;
 use App\ProductTransition;
 use Carbon\Carbon;
@@ -163,6 +165,17 @@ class TransferController extends Controller
                 $obj->updated_by = Auth::user()->id;
                 $obj->save();
             }
+
+            ActivityBulkLogger::add(
+                'received',
+                'Transfer',
+                $id,
+                Auth::user()->id,
+                NULL,
+                NULL,
+                'Transfer no., '.$data->transfer_no.', is received.'
+            );
+
             $status = 'success';
             return response(compact('data','status'), 200);
         } else {
@@ -281,6 +294,18 @@ class TransferController extends Controller
             $obj->updated_by = Auth::user()->id;
             $obj->save();         
         }
+
+        ActivityBulkLogger::add(
+            'created',
+            'Transfer',
+            $transfer->id,
+            Auth::user()->id,
+            NULL,
+            NULL,
+            //$p->toArray(),
+            'New transfer, '.$transfer->transfer_no.', is created.'
+        );
+
         $status = "success";
         DB::commit();
             return compact('status');
@@ -311,12 +336,36 @@ class TransferController extends Controller
             }
         }
         $transfer = Transfer::find($id);
+        $original = $transfer->getOriginal();
         $transfer->transfer_date = $request->transfer_date;
         $transfer->from_warehouse_id = Auth::user()->warehouse_id;
         $transfer->to_warehouse_id = $request->to_warehouse;
         //$transfer->created_by = Auth::user()->id;
         $transfer->updated_by = Auth::user()->id;      
         $transfer->save();
+
+        $product_before = DB::table('product_transfer as sp')
+                                ->leftjoin('products as p', 'p.id', '=', 'sp.product_id')
+                                ->leftJoin('uoms as u', 'u.id', '=', 'sp.uom_id')
+                                ->where('sp.transfer_id', $transfer->id)
+                                ->select([
+                                    'sp.id as pivot_id',
+                                    'p.product_name',
+                                    'u.uom_name',
+                                    'sp.product_quantity'
+                                ])
+                                ->get()
+                                ->mapWithKeys(function ($row) {
+
+                                    return [
+                                        $row->product_name.'_rid_'.$row->pivot_id => [
+                                            'uom_name' => $row->uom_name,
+                                            'product_quantity' => $row->product_quantity,
+                                        ]
+                                    ];
+                                })
+                                ->toArray();
+
         $ex_pivot_arr = $request->ex_product_pivot;
         //remove id in pivot that are removed in Transfer Form
         $results =array_diff($ex_pivot_arr,$request->product_pivot); //get id that are not in request pivot array
@@ -432,6 +481,46 @@ class TransferController extends Controller
         }
 
         $status = "success";
+
+        $product_after = DB::table('product_transfer as sp')
+                                ->leftjoin('products as p', 'p.id', '=', 'sp.product_id')
+                                ->leftJoin('uoms as u', 'u.id', '=', 'sp.uom_id')
+                                ->where('sp.transfer_id', $transfer->id)
+                                ->select([
+                                    'sp.id as pivot_id',
+                                    'p.product_name',
+                                    'u.uom_name',
+                                    'sp.product_quantity'
+                                ])
+                                ->get()
+                                ->mapWithKeys(function ($row) {
+
+                                    return [
+                                        $row->product_name.'_rid_'.$row->pivot_id => [
+                                            'uom_name' => $row->uom_name,
+                                            'product_quantity' => $row->product_quantity,
+                                        ]
+                                    ];
+                                })
+                                ->toArray();
+
+        $builder = (new ActivityDiffHelper())
+                    ->attributes($transfer,$original)
+                    ->belongsToMany('products', $product_before, $product_after);
+
+        $log = $builder->build();
+        if(!empty($log['new']) || !empty($log['old'])) {
+            ActivityBulkLogger::add(
+                'updated',
+                'Transfer',
+                $transfer->id,
+                auth()->id(),
+                $log['old'],
+                $log['new'],
+                'Transfer, '.$transfer->transfer_no.', is updated.'
+            );
+        }
+
         DB::commit();
         return compact('status');
     } catch (\Throwable $e) {
@@ -465,12 +554,24 @@ class TransferController extends Controller
     public function destroy($id)
     {
         $transfer = Transfer::find($id);
+        $transfer_no = $transfer->transfer_no;
         $transfer->products()->detach();
         //delete in transition
         DB::table('product_transitions')
             ->where('transition_transfer_id', $id)
             ->delete();
         $transfer->delete();
+
+        ActivityBulkLogger::add(
+            'deleted',
+            'Transfer',
+            $id,
+            Auth::user()->id,
+            NULL,
+            NULL,
+            'Transfer, '.$transfer_no.', is deleted.'
+        );
+        
         return response(['message' => 'delete successful']);
     }
 }

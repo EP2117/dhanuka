@@ -55,7 +55,7 @@
                                 <label class="col-lg-3 col-form-label form-control-label"></label>
                                 <div class="col-lg-12">
                                     <input type="reset" class="btn btn-secondary btn-sm" value="Cancel" v-if="!isEdit">
-                                    <input type="submit" class="btn btn-primary btn-sm" value="Save Changes" v-if="!isEdit || (isEdit && user_role !='Account')">
+                                    <input type="submit" class="btn btn-primary btn-sm" value="Save Changes" v-if="!isEdit || (isEdit)">
                                 </div>
                             </div>
                             <!--                            <div class="form-group col-md-3 col-lg-2">-->

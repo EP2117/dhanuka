@@ -21,6 +21,8 @@ use App\Http\Traits\AccountReport\Ledger;
 use App\Exports\SaleReturnExport;
 use App\Exports\SaleReturnProductExport;
 use App\Exports\SaleReturnOSExport;
+use App\Services\ActivityBulkLogger;
+use App\Helper\ActivityDiffHelper;
 use DB;
 
 class SaleReturnController extends Controller
@@ -580,6 +582,18 @@ class SaleReturnController extends Controller
                 $obj->save();
             }
             $status = "success";
+
+            ActivityBulkLogger::add(
+                'created',
+                'SaleReturn',
+                $return->id,
+                Auth::user()->id,
+                NULL,
+                NULL,
+                //$p->toArray(),
+                'Sale return, '.$return->return_no.', is created.'
+            );
+
             DB::commit();
             return compact('status','return_id');
         } catch (\Throwable $e) {
@@ -598,7 +612,7 @@ class SaleReturnController extends Controller
         DB::beginTransaction();
         try {
             $return = SaleReturn::find($id);
-
+            $original = $return->getOriginal();
             $old_return_amount = $return->payment_amount;
             $old_discount = $return->discount;
 
@@ -637,6 +651,40 @@ class SaleReturnController extends Controller
             //$return->created_by = Auth::user()->id;
             $return->updated_by = Auth::user()->id;
             $return->save();
+
+
+            $product_before = DB::table('product_return as sp')
+                                ->leftjoin('products as p', 'p.id', '=', 'sp.product_id')
+                                ->leftJoin('uoms as u', 'u.id', '=', 'sp.uom_id')
+                                ->where('sp.return_id', $return->id)
+                                ->select([
+                                    'sp.id as pivot_id',
+                                    'p.product_name',
+                                    'u.uom_name',
+                                    'sp.product_quantity',
+                                    'sp.rate',
+                                    'sp.actual_rate',
+                                    'sp.discount',
+                                    'sp.other_discount',
+                                    'sp.is_foc'
+                                ])
+                                ->get()
+                                ->mapWithKeys(function ($row) {
+
+                                    return [
+                                        $row->product_name.'_rid_'.$row->pivot_id => [
+                                            'uom_name' => $row->uom_name,
+                                            'product_quantity' => $row->product_quantity,
+                                            'rate' => $row->rate,
+                                            'actual_rate' => $row->actual_rate,
+                                            'discount' => $row->discount,
+                                            'other_discount' => $row->other_discount,
+                                            'is_foc' => $row->is_foc,
+                                        ]
+                                    ];
+                                })
+                                ->toArray();
+
             $return_no = $return->return_no;
             //update in sale table
              $sale_balance = 0;
@@ -1009,7 +1057,58 @@ class SaleReturnController extends Controller
                 $obj->save();
             }
             $status = "success";
+
+            $product_after = DB::table('product_return as sp')
+                                ->leftjoin('products as p', 'p.id', '=', 'sp.product_id')
+                                ->leftJoin('uoms as u', 'u.id', '=', 'sp.uom_id')
+                                ->where('sp.return_id', $return->id)
+                                ->select([
+                                    'sp.id as pivot_id',
+                                    'p.product_name',
+                                    'u.uom_name',
+                                    'sp.product_quantity',
+                                    'sp.rate',
+                                    'sp.actual_rate',
+                                    'sp.discount',
+                                    'sp.other_discount',
+                                    'sp.is_foc'
+                                ])
+                                ->get()
+                                ->mapWithKeys(function ($row) {
+
+                                    return [
+                                        $row->product_name.'_rid_'.$row->pivot_id => [
+                                            'uom_name' => $row->uom_name,
+                                            'product_quantity' => $row->product_quantity,
+                                            'rate' => $row->rate,
+                                            'actual_rate' => $row->actual_rate,
+                                            'discount' => $row->discount,
+                                            'other_discount' => $row->other_discount,
+                                            'is_foc' => $row->is_foc,
+                                        ]
+                                    ];
+                                })
+                                ->toArray();
+
+
             DB::commit();
+
+            $builder = (new ActivityDiffHelper())
+                    ->attributes($return,$original)
+                    ->belongsToMany('products', $product_before, $product_after);
+
+            $log = $builder->build();
+            if(!empty($log['new']) || !empty($log['old'])) {
+                ActivityBulkLogger::add(
+                    'updated',
+                    'SaleReturn',
+                    $return->id,
+                    auth()->id(),
+                    $log['old'],
+                    $log['new'],
+                    'Sale return, '.$return->return_no.', is updated.'
+                );
+            }
             return compact('status','return_id');
         } catch (\Throwable $e) {
             dd($e->getMessage());
@@ -1031,7 +1130,7 @@ class SaleReturnController extends Controller
     public function destroy($id)
     {
         $return = SaleReturn::with('products')->find($id);
-        
+        $return_no = $return->return_no;
         //update return amount and cash return amount  in sale table
         if($return->return_method=="with invoice") {
         	$sale=Sale::find($return->sale_id);
@@ -1065,6 +1164,16 @@ class SaleReturnController extends Controller
         AccountTransition::where('return_id',$id)->delete();
 
         $return->delete();
+
+        ActivityBulkLogger::add(
+            'deleted',
+            'SaleReturn',
+            $id,
+            Auth::user()->id,
+            NULL,
+            NULL,
+            'Sale return, '.$return_no.', is deleted.'
+        );
 
         return response(['message' => 'delete successful']);
     }

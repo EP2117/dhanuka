@@ -7,6 +7,10 @@ use App\Http\Traits\AccountReport\Ledger;
 use App\JournalEntry;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use App\Services\ActivityBulkLogger;
+use App\Helper\ActivityDiffHelper;
+use DB;
+
 class JournalEntryController extends Controller
 {
     use Ledger;
@@ -70,6 +74,17 @@ class JournalEntryController extends Controller
 
         }
 
+        ActivityBulkLogger::add(
+            'created',
+            'JournalEntry',
+            $obj->id,
+            Auth::user()->id,
+            NULL,
+            NULL,
+            //$user->toArray(),
+            'New Journal Entry, '.$obj->journal_entry_no.', is created.'
+        );
+
         return response()->json([
             'status'=>'success',
         ]);
@@ -81,10 +96,12 @@ class JournalEntryController extends Controller
     public function update($id,Request $request){
 //        dd($id);
 //        dd($request->all());
+        $obj = JournalEntry::find($id);
+        $original = $obj->getOriginal();
         $validatedData = $request->validate([
             'journal_entry_no' => 'max:255|unique:journal_entries,journal_entry_no,'.$id,
         ]);
-        JournalEntry::whereId($id)->update([
+        $obj->update([
             'journal_entry_no'=>$request->journal_entry_no,
             'debit_id'=>$request->debit,
             'credit_id'=>$request->credit,
@@ -111,15 +128,47 @@ class JournalEntryController extends Controller
             ]);**/
             $this->updateJournalEntryInLedger($entry);
         }
+
+        $builder = (new ActivityDiffHelper())
+                    ->attributes($obj,$original);
+
+        $log = $builder->build();
+        if(!empty($log['new']) || !empty($log['old'])) {
+            ActivityBulkLogger::add(
+                'updated',
+                'JournalEntry',
+                $obj->id,
+                auth()->id(),
+                $log['old'],
+                $log['new'],
+                'Journal entry number, '.$obj->journal_entry_no.',  is updated.'
+            );
+        }
+
         return response()->json([
             'status'=>'success',
         ]);
     }
     public function destroy($id){
-        JournalEntry::whereId($id)->delete();
+        $obj= JournalEntry::find($id);
+        $no = $obj->journal_entry_no;
+        $obj->delete();
         AccountTransition::where('journal_entry_id',$id)
         ->where('status','journal_entry')
         ->delete();
 
+        ActivityBulkLogger::add(
+            'deleted',
+            'JournalEntry',
+            $id,
+            Auth::user()->id,
+            NULL,
+            NULL,
+            'Journal entry number, '.$no.', is deleted.'
+        );
+
+        return response()->json([
+            'status'=>'success',
+        ]);
     }
 }

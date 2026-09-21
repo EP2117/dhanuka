@@ -93,13 +93,13 @@
                                 <td class="text-center">
                                   {{r.name}}
                                 </td>
-                                <td class="text-center">
+                                <td class="text-right">
                                   {{decimalFormat(r.amount).toLocaleString()}}
                                 </td>
                              </tr>
                              <tr v-if="total_revenue != 0">
                                 <td></td>
-                                <td class="text-center">
+                                <td class="text-right">
                                     {{decimalFormat(total_revenue)}}
                                 </td>
                             </tr>
@@ -110,7 +110,7 @@
                                     <td class="text-center">
                                         {{cor.name}}
                                     </td>
-                                     <td class="text-center">
+                                     <td class="text-right">
                                         {{decimalFormat(cor.amount).toLocaleString()}}
                                     </td>
                                   </tr>
@@ -122,7 +122,7 @@
                                    <strong><h3>Gross Profit </h3></strong> 
                                     </td>
                                <td colspan="1" class="text-right mm-text" v-else-if="gross_profit<0"><strong><h3>Loss Profit </h3></strong>  </td>
-                               <td colspan="1" class="text-center" >{{decimalFormat(gross_profit).toLocaleString()}}</td>
+                               <td colspan="1" class="text-right" >{{decimalFormat(gross_profit).toLocaleString()}}</td>
                           </tr>
                         <!-- <tr class="total_row table-secondary " v-else-if='profit_and_loss!="" && gross_profit<0'  >
                                <td colspan="1" class="text-right mm-text"><strong>Loss Profit </strong>  </td>
@@ -137,19 +137,19 @@
                                             <td class="text-center">
                                                 {{i.sub_account_name}}
                                             </td>
-                                             <td class="text-center">
+                                             <td class="text-right">
                                                 {{decimalFormat(i.amount).toLocaleString()}}
                                             </td>
                                           </tr>
                                             <tr class="total_row">
                                                 <td colspan="1" class="text-right mm-text"><strong>{{inc.account_head_name}} Total</strong>  </td>
-                                                <td colspan="1" class="text-center ">{{decimalFormat(inc.total).toLocaleString()}}</td>
+                                                <td colspan="1" class="text-right">{{decimalFormat(inc.total).toLocaleString()}}</td>
                                             </tr>
                                                         
                             </template>
                              <tr class="total_row table-secondary" v-if="income!=null">
                                    <td colspan="1" class="text-right mm-text"><strong>Total Income </strong>  </td>
-                                   <td colspan="1" class="text-center ">{{decimalFormat(total_income).toLocaleString()}}</td>
+                                   <td colspan="1" class="text-right">{{decimalFormat(total_income).toLocaleString()}}</td>
                               </tr>
                         </template>
                         <template v-if="expense!=''">
@@ -161,10 +161,10 @@
                                         <td class="text-center">
                                             {{e.sub_account_name}}
                                         </td>
-                                         <td class="text-center" v-if="e.amount==null">
+                                         <td class="text-right" v-if="e.amount==null">
                                             {{e.amount}}
                                         </td>
-                                        <td class="text-center" v-else>
+                                        <td class="text-right" v-else>
                                             {{decimalFormat(e.amount).toLocaleString()}}
                                         </td>
                                       </tr>
@@ -172,20 +172,20 @@
                             </template>
                             <tr class="total_row" v-if="expense!=null" >
                                    <td colspan="1" class="text-right mm-text"><strong>Total Expense </strong>  </td>
-                                   <td colspan="1" class="text-center ">{{decimalFormat(total_expense).toLocaleString()}}</td>
+                                   <td colspan="1" class="text-right">{{decimalFormat(total_expense).toLocaleString()}}</td>
                               </tr>
                         </template>
                             <tr class="total_row table-secondary" v-if="net_profit!=''">
                                    <td colspan="1" class="text-right mm-text" v-if="net_profit>=0"><strong> <h3>Net Profit </h3></strong>  </td>
                                    <td colspan="1" class="text-right mm-text" v-if="net_profit<0"><strong> <h3> Net Loss </h3></strong>  </td>
-                                   <td colspan="1" class="text-center ">{{decimalFormat(net_profit).toLocaleString()}}</td>
+                                   <td colspan="1" class="text-right">{{decimalFormat(net_profit).toLocaleString()}}</td>
                               </tr>
                             <template>
                                   <tr>  
                                     <td class="text-center">
                                         Currency Gain
                                     </td>
-                                     <td class="text-center">
+                                     <td class="text-right">
                                         {{decimalFormat(c_gain).toLocaleString()}}
                                     </td>
                                   </tr>
@@ -196,7 +196,7 @@
                                     <td class="text-center">
                                         Currency Loss
                                     </td>
-                                     <td class="text-center">
+                                     <td class="text-right">
                                         {{decimalFormat(c_loss).toLocaleString()}}
                                     </td>
                                   </tr>
@@ -204,12 +204,12 @@
 
                             <tr class="total_row table-secondary">
                                    <td colspan="1" class="text-right mm-text"><strong> <h5>Currency Gain/Loss Total</h5></strong>  </td> 
-                                   <td colspan="1" class="text-center ">{{decimalFormat(gain_loss_total).toLocaleString()}}</td>
+                                   <td colspan="1" class="text-right">{{decimalFormat(gain_loss_total).toLocaleString()}}</td>
                             </tr>
 
                             <tr class="total_row table-secondary">
                                    <td colspan="1" class="text-right mm-text"><strong> <h3>After Gain/Loss Profit</h3></strong>  </td> 
-                                   <td colspan="1" class="text-center ">{{decimalFormat(gain_loss_profit).toLocaleString()}}</td>
+                                   <td colspan="1" class="text-right">{{decimalFormat(gain_loss_profit).toLocaleString()}}</td>
                             </tr>
                         </tbody> 
                     </table>

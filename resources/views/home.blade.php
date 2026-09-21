@@ -274,7 +274,7 @@
                              </div>
                             @endif
 
-                            @if(Auth::user()->role->role_name == 'system' || Auth::user()->role->role_name == 'admin' || Auth::user()->role->role_name == 'office_user')
+                            @if(Auth::user()->role->role_name == 'system' || Auth::user()->role->role_name == 'admin' || Auth::user()->role->role_name == 'office_user' || Auth::user()->role->role_name == 'Account')
                             <div class="col-lg-4 col-md-4">
                                 <div class="card-5 carhover">
                                     <a href="{{url('/purchase_office')}}">
@@ -283,7 +283,9 @@
                                                 <h3>Purchase</h3>
                                                 <ul>
                                                     <li><i class="fas fa-file-invoice-dollar"></i>Purchase Invoice</li>
+                                                    @if(Auth::user()->role->role_name != 'Account')
                                                     <li><i class="fas fa-file-invoice-dollar"></i>Credit Payment</li>
+                                                    @endif
                                                 </ul>
                                             </div>
                                             <div class="col1-2 report">

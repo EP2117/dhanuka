@@ -19,6 +19,8 @@ use App\Exports\PurchaseCreditNoteExport;
 use App\Http\Traits\AccountReport\Ledger;
 use App\Http\Traits\AccountReport\Cashbook;
 use App\Exports\PurchaseCreditNoteProductExport;
+use App\Services\ActivityBulkLogger;
+use App\Helper\ActivityDiffHelper;
 
 class PurchaseCreditNoteController extends Controller
 {
@@ -175,6 +177,18 @@ class PurchaseCreditNoteController extends Controller
                 }
                
             $status='success';
+
+            ActivityBulkLogger::add(
+                'created',
+                'PurchaseCreditNote',
+                $credit_note->id,
+                Auth::user()->id,
+                NULL,
+                NULL,
+                //$credit_note->toArray(),
+                'New debit note, '.$credit_note->credit_note_no.', is created.'
+            );
+
             DB::commit();
             return compact('status');
         } catch (\Throwable $e) {
@@ -204,6 +218,7 @@ class PurchaseCreditNoteController extends Controller
         DB::beginTransaction();
             try {
                $credit_note=PurchaseCreditNote::with('products')->find($id);
+               $original = $credit_note->getOriginal();
                $old_cn_amt = $credit_note->amount;
                $credit_note->account_group_id = $request->account_group;
                $credit_note->sub_account_id = $request->cash_bank_account;
@@ -218,6 +233,33 @@ class PurchaseCreditNoteController extends Controller
                 //$purchase->credit_note_amount=$request->amount;
                 $purchase->save();
                }
+
+
+               $product_before = DB::table('debit_note_product as cp')
+                                ->leftjoin('products as p', 'p.id', '=', 'cp.product_id')
+                                ->leftJoin('uoms as u', 'u.id', '=', 'cp.uom_id')
+                                ->where('cp.debit_note_id', $credit_note->id)
+                                ->select([
+                                    'cp.id as pivot_id',
+                                    'p.product_name',
+                                    'u.uom_name',
+                                    'cp.qty',
+                                    'cp.rate',
+                                    'cp.remark'
+                                ])
+                                ->get()
+                                ->mapWithKeys(function ($row) {
+
+                                    return [
+                                        $row->product_name.'_rid_'.$row->pivot_id => [
+                                            'uom_name' => $row->uom_name,
+                                            'product_quantity' => $row->qty,
+                                            'rate' => $row->rate,
+                                            'remark' => $row->remark,
+                                        ]
+                                    ];
+                                })
+                                ->toArray();
                 // $credit_note=PurchaseCreditNote::whereId($id)->update([
                 //     'credit_note_date'=>$request->credit_note_date,
                 //     'amount'=>$request->amount,
@@ -322,6 +364,50 @@ class PurchaseCreditNoteController extends Controller
                    //->update(array('cost_price'=>$cost_price *$request->qty[$i], 'product_quantity' => $request->qty[$i], 'transition_product_quantity' => $request->qty[$i]));
                 }
             $status='success';
+
+            $product_after = DB::table('debit_note_product as cp')
+                                ->leftjoin('products as p', 'p.id', '=', 'cp.product_id')
+                                ->leftJoin('uoms as u', 'u.id', '=', 'cp.uom_id')
+                                ->where('cp.debit_note_id', $credit_note->id)
+                                ->select([
+                                    'cp.id as pivot_id',
+                                    'p.product_name',
+                                    'u.uom_name',
+                                    'cp.qty',
+                                    'cp.rate',
+                                    'cp.remark'
+                                ])
+                                ->get()
+                                ->mapWithKeys(function ($row) {
+
+                                    return [
+                                        $row->product_name.'_rid_'.$row->pivot_id => [
+                                            'uom_name' => $row->uom_name,
+                                            'product_quantity' => $row->qty,
+                                            'rate' => $row->rate,
+                                            'remark' => $row->remark,
+                                        ]
+                                    ];
+                                })
+                                ->toArray();
+
+            $builder = (new ActivityDiffHelper())
+                    ->attributes($credit_note,$original)
+                    ->belongsToMany('products', $product_before, $product_after);
+
+            $log = $builder->build();
+            if(!empty($log['new']) || !empty($log['old'])) {
+                ActivityBulkLogger::add(
+                    'updated',
+                    'PurchaseCreditNote',
+                    $credit_note->id,
+                    auth()->id(),
+                    $log['old'],
+                    $log['new'],
+                    'Debit note, '.$credit_note->credit_note_no.', is updated.'
+                );
+            }
+
             DB::commit();
             return compact('status');
         } catch (\Throwable $e) {
@@ -344,6 +430,7 @@ class PurchaseCreditNoteController extends Controller
             ->where('status','debit_note')
             ->delete();*/
         $cn = PurchaseCreditNote::with('products')->find($id);
+        $cn_no = $cn->credit_note_no;
         foreach ($cn->products as $p) {
 
             $get_qty = DB::table('product_purchase')->where('id', $p->pivot->product_purchase_pivot_id)->first();
@@ -365,6 +452,17 @@ class PurchaseCreditNoteController extends Controller
         AccountTransition::where('debit_note_id', $id)
             ->where('status', 'debit_note')
             ->delete();
+
+        ActivityBulkLogger::add(
+            'deleted',
+            'PurchaseCreditNote',
+            $id,
+            Auth::user()->id,
+            NULL,
+            NULL,
+            'Debit note, '.$cn_no.', is deleted.'
+        );
+        
         return response(['message' => 'delete successful']);
     }
     public function getPurchaseCreditNoteReport(Request $request){

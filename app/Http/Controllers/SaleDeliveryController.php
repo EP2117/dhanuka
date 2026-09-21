@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
+use App\Services\ActivityBulkLogger;
+use App\Helper\ActivityDiffHelper;
 use App\SaleDelivery;
 use App\Sale;
 use Carbon\Carbon;
@@ -106,6 +108,17 @@ class SaleDeliveryController extends Controller
 
         }
 
+        ActivityBulkLogger::add(
+            'created',
+            'SaleDelivery',
+            $obj->id,
+            Auth::user()->id,
+            NULL,
+            NULL,
+            //$p->toArray(),
+            'New sale delivery, '.$obj->delivery_no.', is created.'
+        );
+
         $status = "success";
         return compact('status');
     }
@@ -148,6 +161,17 @@ class SaleDeliveryController extends Controller
         //change status in sale table;
         $sale->delivery_status = 'Draft';
         $sale->save();
+
+        ActivityBulkLogger::add(
+            'deleted',
+            'SaleDelivery',
+            $sale->id,
+            Auth::user()->id,
+            NULL,
+            NULL,
+            //$p->toArray(),
+           'Sale deliveries for sale invoice number, '.$sale->invoice_no.', are deleted.'
+        );
 
         return response(['message' => 'delete successful']);
     }

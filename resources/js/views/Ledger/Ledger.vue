@@ -168,9 +168,9 @@
                                                 </td>
                                             <td class="text-center" v-if=' type=="other" && c.supplier_id!=null'>
 
-                                              By {{c.supplier.name }} For Inv {{c.vochur_no}} Invoice</td>
+                                             <!-- By {{c.supplier.name }} For Inv {{c.vochur_no}} Invoice--> {{c.sub_account.sub_account_name }} </td>
                                             <td class="text-center" v-if=' type=="other" && c.customer_id!=null'>
-                                               By {{c.customer.cus_name }} For Inv {{c.vochur_no}} Invoice</td> 
+                                               <!-- By {{c.customer.cus_name }} For Inv {{c.vochur_no}} Invoice --> {{c.sub_account.sub_account_name }} </td> 
                                             <td class="text-center" v-if=' type=="other" && c.payment_id!=null'>
                                                <!-- {{c.description}}-->
                                                {{c.cash_bank_subaccount!=null ? c.cash_bank_subaccount.sub_account_name : ''}}

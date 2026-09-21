@@ -12,6 +12,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
 use App\Http\Traits\Report\GetReport;
 use Illuminate\Support\Facades\Session;
+use App\Services\ActivityBulkLogger;
+use App\Helper\ActivityDiffHelper;
 
 class InventoryAdjustmentController extends Controller
 {
@@ -227,6 +229,18 @@ class InventoryAdjustmentController extends Controller
             }
         }
         $status = "success";
+
+        ActivityBulkLogger::add(
+            'created',
+            'InventoryAdjustment',
+            $adjustment->id,
+            Auth::user()->id,
+            NULL,
+            NULL,
+            //$p->toArray(),
+            'New inventory adjustment, '.$adjustment->invoice_no.', is created.'
+        );
+
         DB::commit();
         return compact('status');
     } catch (\Throwable $e) {
@@ -270,13 +284,38 @@ class InventoryAdjustmentController extends Controller
                 'reference_no' => 'max:255|unique:inventory_adjustment,reference_no,'.$id,
             ]);
         }
-        $adjustment = InventoryAdjustment::find($id);;
+        $adjustment = InventoryAdjustment::find($id);
+        $original = $adjustment->getOriginal();
         $adjustment->adjustment_date = $request->adjustment_date;
         $adjustment->reference_no = $request->reference_no;
         $adjustment->updated_by = Auth::user()->id;
         $adjustment->save();
         $adjustment_id = $id;
         $ex_pivot_arr = $request->ex_product_pivot;
+
+        $product_before = DB::table('product_inventory_adjustment as ip')
+                            ->leftjoin('products as p', 'p.id', '=', 'ip.product_id')
+                            ->leftJoin('uoms as u', 'u.id', '=', 'ip.uom_id')
+                            ->where('ip.adjustment_id', $adjustment->id)
+                            ->select([
+                                'ip.id as pivot_id',
+                                'p.product_name',
+                                'u.uom_name',
+                                'ip.add_qty',
+                                'ip.less_qty'
+                            ])
+                            ->get()
+                            ->mapWithKeys(function ($row) {
+
+                                return [
+                                    $row->product_name.'_rid_'.$row->pivot_id => [
+                                        'uom_name' => $row->uom_name,
+                                        'add_quantity' => $row->add_qty,
+                                        'less_quantity' => $row->less_qty,
+                                    ]
+                                ];
+                            })
+                            ->toArray();
 
         //remove id in pivot that are removed in form
         $results =array_diff($ex_pivot_arr,$request->product_pivot); //get id that are not in request pivot array
@@ -398,6 +437,47 @@ class InventoryAdjustmentController extends Controller
             }
         }
 
+        $product_after = DB::table('product_inventory_adjustment as ip')
+                                ->leftjoin('products as p', 'p.id', '=', 'ip.product_id')
+                                ->leftJoin('uoms as u', 'u.id', '=', 'ip.uom_id')
+                                ->where('ip.adjustment_id', $adjustment->id)
+                                ->select([
+                                    'ip.id as pivot_id',
+                                    'p.product_name',
+                                    'u.uom_name',
+                                    'ip.add_qty',
+                                    'ip.less_qty'
+                                ])
+                                ->get()
+                                ->mapWithKeys(function ($row) {
+
+                                    return [
+                                        $row->product_name.'_rid_'.$row->pivot_id => [
+                                            'uom_name' => $row->uom_name,
+                                            'add_quantity' => $row->add_qty,
+                                            'less_quantity' => $row->less_qty,
+                                        ]
+                                    ];
+                                })
+                                ->toArray();
+
+        $builder = (new ActivityDiffHelper())
+                    ->attributes($adjustment,$original)
+                    ->belongsToMany('products', $product_before, $product_after);
+
+        $log = $builder->build();
+        if(!empty($log['new']) || !empty($log['old'])) {
+            ActivityBulkLogger::add(
+                'updated',
+                'InventoryAdjustment',
+                $adjustment->id,
+                auth()->id(),
+                $log['old'],
+                $log['new'],
+                'Inventory adjustment, '.$adjustment->invoice_no.', is updated.'
+            );
+        }
+
         $status = "success";
         DB::commit();
         return compact('status');
@@ -419,6 +499,7 @@ class InventoryAdjustmentController extends Controller
     public function destroy($id)
     {
         $adjustment = InventoryAdjustment::find($id);
+        $adjustment_no = $adjustment->invoice_no;
         //remove relations
         $adjustment->products()->detach();        
 
@@ -428,6 +509,16 @@ class InventoryAdjustmentController extends Controller
                     ->delete();
         //delete entry
         $adjustment->delete();
+
+        ActivityBulkLogger::add(
+            'deleted',
+            'InventoryAdjustment',
+            $id,
+            Auth::user()->id,
+            NULL,
+            NULL,
+            'Inventory adjustment, '.$adjustment_no.', is deleted.'
+        );
 
         return response(['message' => 'delete successful']);
     }

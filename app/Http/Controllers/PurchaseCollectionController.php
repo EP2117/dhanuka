@@ -19,6 +19,8 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Session;
 use App\Exports\CurrencyGainLossExport;
+use App\Services\ActivityBulkLogger;
+use App\Helper\ActivityDiffHelper;
 
 class PurchaseCollectionController extends Controller
 {
@@ -290,6 +292,18 @@ class PurchaseCollectionController extends Controller
 
             $status = "success";
             $collection_id = $p_collection->id;
+
+            ActivityBulkLogger::add(
+                'created',
+                'PurchaseCollection',
+                $p_collection->id,
+                Auth::user()->id,
+                NULL,
+                NULL,
+                //$p_collection->toArray(),
+                'New credit payment, '.$p_collection->collection_no.', is created.'
+            );
+
             DB::commit();
             return compact('status', 'collection_id');
             // all good
@@ -374,6 +388,7 @@ class PurchaseCollectionController extends Controller
         try {
 
             $collection = PurchaseCollection::find($c_id);
+            $original = $collection->getOriginal();
             $collection->collection_date     = $request->collection_date;
 
             if ($request->is_auto == true) {
@@ -459,6 +474,20 @@ class PurchaseCollectionController extends Controller
                 }
                 $this->updateCreditPaymentInLedger($collection, $request);
             }
+
+            $purchase_before = $collection->purchases()
+                                    ->get()
+                                    ->mapWithKeys(function ($row) {
+                                        return [
+                                                    $row->invoice_no => [
+                                                        'paid_amount'      => $row->pivot->paid_amount,
+                                                        'paid_amount_fx'      => $row->pivot->paid_amount_fx,
+                                                        'discount' => $row->pivot->discount,
+                                                        'discount_fx' => $row->pivot->discount_fx,
+                                                    ]
+                                                ];
+                                    })
+                                    ->toArray();
 
             //update collection amount for removed sales
             foreach ($request->remove_pivot_id as $key => $val) {
@@ -618,6 +647,38 @@ class PurchaseCollectionController extends Controller
 
             $status = "success";
             $collection_id = $collection->id;
+
+            $purchase_after = $collection->purchases()
+                                    ->get()
+                                    ->mapWithKeys(function ($row) {
+                                        return [
+                                                    $row->invoice_no => [
+                                                        'paid_amount'      => $row->pivot->paid_amount,
+                                                        'paid_amount_fx'      => $row->pivot->paid_amount_fx,
+                                                        'discount' => $row->pivot->discount,
+                                                        'discount_fx' => $row->pivot->discount_fx,
+                                                    ]
+                                                ];
+                                    })
+                                    ->toArray();
+
+            $builder = (new ActivityDiffHelper())
+                            ->attributes($collection,$original)
+                            ->belongsToMany('purchases', $purchase_before, $purchase_after);
+
+                        $log = $builder->build();
+                        if(!empty($log['new']) || !empty($log['old'])) {
+                            ActivityBulkLogger::add(
+                                'updated',
+                                'PurchaseCollection',
+                                $collection->id,
+                                auth()->id(),
+                                $log['old'],
+                                $log['new'],
+                                'Credit payment, '.$collection->collection_no.', is updated.'
+                            );
+                        }
+
             DB::commit();
             return compact('status', 'collection_id');
             // all good
@@ -630,6 +691,7 @@ class PurchaseCollectionController extends Controller
     public function destroy($id)
     {
         $collection = PurchaseCollection::with('purchases')->find($id);
+        $collection_no = $collection->collection_no;
         foreach ($collection->purchases as $p) {
             //            dd($p);
             $relation    = DB::table('collection_purchase')
@@ -668,6 +730,16 @@ class PurchaseCollectionController extends Controller
                     ->orwhere('sub_account_id', 79) //for loss account
                     ->orwhere('sub_account_id', 80); //for gain account
             })->delete();
+
+        ActivityBulkLogger::add(
+            'deleted',
+            'PurchaseCollection',
+            $id,
+            auth()->id(),
+            NULL,
+            NULL,
+            'Credit payment, '.$collection_no.', is deleted.'
+        );
 
         return response(['message' => 'delete successful']);
     }

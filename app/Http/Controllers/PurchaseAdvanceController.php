@@ -6,6 +6,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use App\PurchaseAdvance;
 use App\AccountTransition;
+use App\Services\ActivityBulkLogger;
+use App\Helper\ActivityDiffHelper;
 use DB;
 
 class PurchaseAdvanceController extends Controller
@@ -99,6 +101,17 @@ class PurchaseAdvanceController extends Controller
             'created_by' => Auth::user()->id,
         ]);
 
+        ActivityBulkLogger::add(
+            'created',
+            'PurchaseAdvance',
+            $obj->id,
+            Auth::user()->id,
+            NULL,
+            NULL,
+            //$p_collection->toArray(),
+            'New purchase advance, '.$obj->advance_no.', is created.'
+        );
+
         return response()->json([
             'status'=>'success',
         ]);
@@ -136,6 +149,7 @@ class PurchaseAdvanceController extends Controller
     public function update(Request $request, $id)
     {
         $obj = PurchaseAdvance::find($id);
+        $original = $obj->getOriginal();
         if($obj->currency_id == 1) {
             $old_amount = $obj->amount;
             $amount =  $request->amount;
@@ -216,6 +230,22 @@ class PurchaseAdvanceController extends Controller
                 'updated_by' => Auth::user()->id,
             ]);
 
+            $builder = (new ActivityDiffHelper())
+                    ->attributes($obj,$original);
+
+            $log = $builder->build();
+            if(!empty($log['new']) || !empty($log['old'])) {
+                ActivityBulkLogger::add(
+                    'updated',
+                    'PurchaseAdvance',
+                    $obj->id,
+                    auth()->id(),
+                    $log['old'],
+                    $log['new'],
+                    'Purchase advance, '.$obj->advance_no.', is updated.'
+                );
+            }
+
             return response()->json([
                 'status'=>'success',
             ]);
@@ -230,7 +260,8 @@ class PurchaseAdvanceController extends Controller
      */
     public function destroy($id)
     {
-        $obj = PurchaseAdvance::find($id);        
+        $obj = PurchaseAdvance::find($id); 
+        $advance_no = $obj->advance_no;       
        // $advance_balance = $this->getAdvanceBalance($obj->supplier_id);
         if($obj->currency_id == 1) {
             $amount = $obj->amount;
@@ -259,6 +290,17 @@ class PurchaseAdvanceController extends Controller
         } else {
             $obj->delete();
             AccountTransition::where('purchase_advance_id',$id)->delete();
+
+            ActivityBulkLogger::add(
+                'deleted',
+                'PurchaseAdvance',
+                $id,
+                auth()->id(),
+                NULL,
+                NULL,
+                'Purchase advance, '.$advance_no.', is deleted.'
+            );
+
             return response(['message' => 'delete successful']);
         }
     }

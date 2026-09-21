@@ -455,7 +455,16 @@
 
                 <hr class="sidebar-divider">
 
-                @if(Auth::user()->role->role_name != 'office_order_user' && Auth::user()->role->role_name != 'delivery' && Auth::user()->role->id != 6 && Auth::user()->role->id != 7)
+                @if(Auth::user()->role->id == 9)
+                    <router-link  tag="li" to="/purchase/<?php echo $role = Request::path() == 'van' ? '2' : '1'; ?>/" class="nav-item">
+                        <a class="nav-link" href="#">
+                            <i class="fas fa-chart-line"></i>
+                            <span>Purchase Invoice</span>
+                        </a>
+                    </router-link>
+                @endif
+
+                @if(Auth::user()->role->role_name != 'office_order_user' && Auth::user()->role->role_name != 'delivery' && Auth::user()->role->id != 6 && Auth::user()->role->id != 7 && Auth::user()->role->id != 9)
 
                 <!-- Van Sale == 2; Office Sale == 1; -->
                 <router-link  tag="li" to="/purchase_advance/" class="nav-item">
@@ -506,6 +515,7 @@
                         <span>Collection</span>
                     </a>
                 </router-link>-->
+            @if(Auth::user()->role->id != 9)
             <hr class="sidebar-divider">
 
             <router-link  tag="li" to="/product_costing" class="nav-item">
@@ -514,6 +524,7 @@
                     <span>Product Costing Entry</span>
                 </a>
             </router-link>
+            @endif
 
             @endif
             @if(Request::path() == 'van' || Request::path() == 'account')
@@ -541,7 +552,7 @@
                     <!--for only system and admin role -->
 
                 @endif
-                @if(Request::path() != 'van' && (Auth::user()->role->id == 1 || Auth::user()->role->id == 2 || Auth::user()->role->id == 3))
+                @if(Request::path() != 'van' && (Auth::user()->role->id == 1 || Auth::user()->role->id == 2 || Auth::user()->role->id == 3 || Auth::user()->role->id == 9))
                     <hr class="sidebar-divider">
                     <router-link  tag="li" to="/sub_account" class="nav-item">
                         <a class="nav-link" href="#">
@@ -871,6 +882,16 @@
                 <span>Debit Note Product Wise Report</span>
             </a>
         </router-link>
+
+        @if(Auth::user()->role->role_name == 'system')
+            <hr class="sidebar-divider">
+            <router-link tag="li" to="/report/activity-logs" class="nav-item">
+                <a class="nav-link" href="#">
+                    <i class="fas fa-clipboard-list"></i>
+                    <span>User Activity Logs</span>
+                </a>
+            </router-link>
+        @endif
 
         @endif
 

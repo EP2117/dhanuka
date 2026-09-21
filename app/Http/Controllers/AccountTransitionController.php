@@ -1455,7 +1455,7 @@ class AccountTransitionController extends Controller
 
         //purcahse advance for prepaid expense
         $prepaid_amt = 0;
-        $prepaid = DB::SELECT(DB::raw("Select account_transitions.sub_account_id, sub_account_name, CASE WHEN sub_accounts.sub_account_name='Prepaid Expense' THEN (ABS(SUM(ABS(COALESCE(credit,0))) - SUM(ABS(COALESCE(debit,0))))) ELSE 0 END as pp_amount, CASE WHEN sub_accounts.sub_account_name='Purchase Advance' THEN  SUM(COALESCE(credit,0))  ELSE 0 END as pa_amount FROM account_transitions LEFT JOIN sub_accounts ON sub_accounts.id = account_transitions.sub_account_id WHERE YEAR(transition_date) = ".$year. " AND (sub_accounts.sub_account_name='Purchase Advance' OR sub_accounts.sub_account_name='Prepaid Expense') AND is_cashbook=0 GROUP BY sub_account_id"));
+        $prepaid = DB::SELECT(DB::raw("Select account_transitions.sub_account_id, sub_account_name, CASE WHEN sub_accounts.sub_account_name='Prepaid Expense' THEN (ABS(SUM(ABS(COALESCE(credit,0))) - SUM(ABS(COALESCE(debit,0))))) ELSE 0 END as pp_amount, CASE WHEN sub_accounts.sub_account_name='Purchase Advance' THEN  (ABS(SUM(ABS(COALESCE(credit,0))) - SUM(ABS(COALESCE(debit,0)))))  ELSE 0 END as pa_amount FROM account_transitions LEFT JOIN sub_accounts ON sub_accounts.id = account_transitions.sub_account_id WHERE YEAR(transition_date) = ".$year. " AND (sub_accounts.sub_account_name='Purchase Advance' OR sub_accounts.sub_account_name='Prepaid Expense') AND is_cashbook=0 GROUP BY sub_account_id"));
         if(!empty($prepaid)) {
           foreach ($prepaid as $pp) {
             if($pp->sub_account_name == 'Prepaid Expense') {

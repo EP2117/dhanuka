@@ -234,9 +234,11 @@ trait Ledger
             'created_by' => Auth::user()->id,
             'updated_by' => Auth::user()->id,
         ]);
+
         if ($p->payment_type == 'cash' ||  ($p->payment_type == 'credit' && $p->pay_amount != 0)) {
             $p_type = $p_account->replicate()->fill([
-                'sub_account_id' => $p->payment_type == 'cash' ? $this->cash_purchase : $this->purchase_advance,
+                //'sub_account_id' => $p->payment_type == 'cash' ? $this->cash_purchase : $this->purchase_advance,$p->sub_account_id
+                'sub_account_id' => $this->cash_purchase,
                 // 'credit' => $p->payment_type == 'cash' ? $p->pay_amount:(int)$p->pay_amount+ (int)$p->balance_amount,
                 'account_group_id' => $p->account_group_id,
                 'cash_bank_sub_account_id' => $p->sub_account_id,
@@ -486,8 +488,8 @@ trait Ledger
             /**$opening->when(!is_null($request->sub_account),function($q){
                 return  $q->where('sub_account_id',request('sub_account'));
              });**/
-            $opening->whereNull('customer_id');
-            $opening->whereNull('supplier_id');
+            //$opening->whereNull('customer_id');
+           // $opening->whereNull('supplier_id');
             $opening->when(!is_null($request->sub_account),function($q){
                 
                 $sub_acc_id = request('sub_account');
@@ -617,8 +619,8 @@ trait Ledger
         }
         if($request->type=='Other'){
             // dd($request->sub_account);
-            $query->whereNull('customer_id');
-            $query->whereNull('supplier_id');
+            //$query->whereNull('customer_id');
+            //$query->whereNull('supplier_id');
             $query->when(!is_null($request->sub_account),function($q){
                // return  $q->where('sub_account_id',request('sub_account'));
                 $sub_acc_id = request('sub_account');
@@ -666,8 +668,8 @@ trait Ledger
 
         if($request->type=='Other'){
             // dd($request->sub_account);
-            $ac->whereNull('customer_id');
-            $ac->whereNull('supplier_id');
+            //$ac->whereNull('customer_id');
+            //$ac->whereNull('supplier_id');
             //  dd($query->get());
         }elseif($request->type=='Supplier'){
             $ac->whereNotNull('supplier_id');

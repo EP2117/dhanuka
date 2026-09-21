@@ -17,10 +17,12 @@ use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
 use Maatwebsite\Excel\Facades\Excel;
 use Illuminate\Validation\ValidationException;
-use DB;
 use App\Http\Traits\Report\GetReport;
 use App\Http\Traits\AccountReport\Ledger;
 use App\Exports\SaleReturnPaymentExport;
+use App\Services\ActivityBulkLogger;
+use App\Helper\ActivityDiffHelper;
+use DB;
 
 class ReturnPaymentController extends Controller
 {
@@ -278,6 +280,18 @@ class ReturnPaymentController extends Controller
             }
 
         	$status = "success";
+
+            ActivityBulkLogger::add(
+                'created',
+                'ReturnPayment',
+                $obj->id,
+                Auth::user()->id,
+                NULL,
+                NULL,
+                //$user->toArray(),
+                'New Return Payment, '.$obj->return_payment_no.', is created.'
+            );
+
             DB::commit();
             return compact('status','return_payment_id');
         } catch (\Throwable $e) {
@@ -296,6 +310,8 @@ class ReturnPaymentController extends Controller
     	DB::beginTransaction();
         try {
             $obj = ReturnPayment::find($id);
+
+            $original = $obj->getOriginal();
 
             $old_return_amount = $obj->total_amount;
 
@@ -382,6 +398,23 @@ class ReturnPaymentController extends Controller
             }
 
         	$status = "success";
+
+            $builder = (new ActivityDiffHelper())
+                        ->attributes($obj,$original);
+
+            $log = $builder->build();
+            if(!empty($log['new']) || !empty($log['old'])) {
+                ActivityBulkLogger::add(
+                    'updated',
+                    'ReturnPayment',
+                    $obj->id,
+                    auth()->id(),
+                    $log['old'],
+                    $log['new'],
+                    'Return Payment, '.$obj->return_payment_no.',  is updated.'
+                );
+            }
+
             DB::commit();
             return compact('status','id');
         } catch (\Throwable $e) {
@@ -404,6 +437,7 @@ class ReturnPaymentController extends Controller
     public function destroy($id)
     {
         $payment = ReturnPayment::find($id);
+        $return_payment_no = $payment->return_payment_no;
         $delete_return_amount = $payment->total_amount;
 	    //update total return payment amount in sale return table
 	    $sr_obj = SaleReturn::find($payment->return_id);
@@ -428,6 +462,16 @@ class ReturnPaymentController extends Controller
 	    AccountTransition::where('return_payment_id',$id)->delete();
 
         $payment->delete();
+
+        ActivityBulkLogger::add(
+            'deleted',
+            'ReturnPayment',
+            $id,
+            Auth::user()->id,
+            NULL,
+            NULL,
+            'Return Payment, '.$return_payment_no.', is deleted.'
+        );
 
         return response(['message' => 'delete successful']);
     }

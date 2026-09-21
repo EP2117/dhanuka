@@ -22,6 +22,8 @@ use App\Http\Traits\AccountReport\Ledger;
 use Illuminate\Validation\ValidationException;
 use App\Exports\SaleCurrencyGainLossExport;
 use Illuminate\Support\Facades\Session;
+use App\Services\ActivityBulkLogger;
+use App\Helper\ActivityDiffHelper;
 
 class CollectionController extends Controller
 {
@@ -292,6 +294,18 @@ class CollectionController extends Controller
 
             $status = "success";
             $collection_id = $collection->id;
+
+            ActivityBulkLogger::add(
+                'created',
+                'Collection',
+                $collection->id,
+                Auth::user()->id,
+                NULL,
+                NULL,
+                //$p->toArray(),
+                'New collection, '.$collection->collection_no.', is created.'
+            );
+
             DB::commit();
 
             return compact('status', 'collection_id');
@@ -315,6 +329,7 @@ class CollectionController extends Controller
         DB::beginTransaction();
         try {
             $collection = Collection::find($id);
+            $original = $collection->getOriginal();
             $collection->collection_date     = $request->collection_date;
             $collection->collect_type       = $request->collect_type;
             if ($request->is_auto == true) {
@@ -345,6 +360,21 @@ class CollectionController extends Controller
             $collection->updated_at = time();
             $collection->updated_by = Auth::user()->id;
             $collection->save();
+
+             $sale_before = $collection->sales()
+                                ->get()
+                                ->mapWithKeys(function ($row) {
+                                    return [
+                                                $row->invoice_no => [
+                                                    'paid_amount'    => $row->pivot->paid_amount,
+                                                    'paid_amount_fx'    => $row->pivot->paid_amount_fx,
+                                                    'discount'  => $row->pivot->discount,
+                                                    'discount_fx'  => $row->pivot->discount_fx,
+                                                ]
+                                            ];
+                                })
+                                ->toArray();
+
             $sub_account_id = config('global.credit_collection');    /*sub account id for credit payment */
             $description = $collection->collection_no . ",Date " . $collection->collection_date . " to " . $collection->customer->cus_name;
             if ($collection) {
@@ -536,6 +566,38 @@ class CollectionController extends Controller
 
             $status = "success";
             $collection_id = $collection->id;
+
+            $sale_after = $collection->sales()
+                                ->get()
+                                ->mapWithKeys(function ($row) {
+                                    return [
+                                                $row->invoice_no => [
+                                                    'paid_amount'    => $row->pivot->paid_amount,
+                                                    'paid_amount_fx'    => $row->pivot->paid_amount_fx,
+                                                    'discount'  => $row->pivot->discount,
+                                                    'discount_fx'  => $row->pivot->discount_fx,
+                                                ]
+                                            ];
+                                })
+                                ->toArray();
+
+            $builder = (new ActivityDiffHelper())
+                    ->attributes($collection,$original)
+                    ->belongsToMany('sales', $sale_before, $sale_after);
+
+            $log = $builder->build();
+            if(!empty($log['new']) || !empty($log['old'])) {
+                ActivityBulkLogger::add(
+                    'updated',
+                    'Collection',
+                    $collection->id,
+                    auth()->id(),
+                    $log['old'],
+                    $log['new'],
+                    'Collection, '.$collection->collection_no.', is updated.'
+                );
+            }
+
             DB::commit();
             return compact('status', 'collection_id');
         } catch (\Throwable $e) {
@@ -555,6 +617,7 @@ class CollectionController extends Controller
     public function show($id)
     {
         $collection = Collection::with('sales', 'currency', 'customer', 'branch')->find($id);
+
         $customer_id = $collection->customer_id;
         $branch_id = $collection->branch_id;
         $col_sales = array();
@@ -639,6 +702,7 @@ class CollectionController extends Controller
     public function destroy($id)
     {
         $collection = Collection::with('sales')->find($id);
+        $collection_no = $collection->collection_no;
         foreach ($collection->sales as $sale) {
             $relation = DB::table('collection_sale')
                 ->select('sale_id', 'collection_id', 'paid_amount', 'paid_amount_fx', 'discount', 'discount_fx')
@@ -678,6 +742,17 @@ class CollectionController extends Controller
                     ->orwhere('sub_account_id', 79) //for loss account
                     ->orwhere('sub_account_id', 80); //for gain account
             })->delete();
+
+        ActivityBulkLogger::add(
+            'deleted',
+            'Collection',
+            $id,
+            Auth::user()->id,
+            NULL,
+            NULL,
+            'Collection, '.$collection_no.', is deleted.'
+        );
+        
         return response(['message' => 'delete successful']);
     }
     public function getSaleOutstanding(Request $request)

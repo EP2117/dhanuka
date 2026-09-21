@@ -8,6 +8,8 @@ use App\Http\Traits\AccountReport\Ledger;
 use App\Recepit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use App\Services\ActivityBulkLogger;
+use App\Helper\ActivityDiffHelper;
 
 class ReceiptController extends Controller
 {
@@ -96,6 +98,17 @@ class ReceiptController extends Controller
             // ]);
         }
 
+        ActivityBulkLogger::add(
+            'created',
+            'Recepit',
+            $receipt->id,
+            Auth::user()->id,
+            NULL,
+            NULL,
+            //$user->toArray(),
+            'New Receipt, '.$receipt->cash_receipt_no.', is created.'
+        );
+
         return response()->json([
             'status'=>'success',
         ]);
@@ -107,10 +120,12 @@ class ReceiptController extends Controller
     public function update($id,Request $request){
 //        dd($id);
 //        dd($request->all());
+        $obj = Recepit::find($id);
+        $original = $obj->getOriginal();
         $validatedData = $request->validate([
             'cash_receipt_no' => 'max:255|unique:receipts,cash_receipt_no,'.$id,
         ]);
-        $receipt=Recepit::whereId($id)->update([
+        $obj->update([
             'cash_receipt_no'=>$request->cash_receipt_no,
             'debit_id'=>$request->debit,
             'credit_id'=>$request->credit,
@@ -164,16 +179,48 @@ class ReceiptController extends Controller
         //        'updated_by'=>Auth::user()->id,
         //    ]);
         }
+
+        $builder = (new ActivityDiffHelper())
+                    ->attributes($obj,$original);
+
+        $log = $builder->build();
+        if(!empty($log['new']) || !empty($log['old'])) {
+            ActivityBulkLogger::add(
+                'updated',
+                'Recepit',
+                $receipt->id,
+                auth()->id(),
+                $log['old'],
+                $log['new'],
+                'Receipt number, '.$receipt->cash_receipt_no.',  is updated.'
+            );
+        }
+        
         return response()->json([
             'status'=>'success',
         ]);
     }
     public function destroy($id){
-        Recepit::whereId($id)->delete();
+        $obj= Recepit::find($id);
+        $no = $obj->cash_receipt_no;
+        $obj->delete();
         AccountTransition::
         where('receipt_id',$id)
         ->where('status','receipt')
         ->delete();
 
+        ActivityBulkLogger::add(
+            'deleted',
+            'Recepit',
+            $id,
+            Auth::user()->id,
+            NULL,
+            NULL,
+            'Receipt number, '.$no.', is deleted.'
+        );
+
+        return response()->json([
+            'status'=>'success',
+        ]);
     }
 }

@@ -28,6 +28,8 @@ use App\Exports\SaleOrderPendingExport;
 use App\Http\Traits\AccountReport\Ledger;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Facades\DB;
+use App\Services\ActivityBulkLogger;
+use App\Helper\ActivityDiffHelper;
 
 
 class SaleController extends Controller
@@ -1214,6 +1216,18 @@ class SaleController extends Controller
 
             $status = "success";
             $sale_id = $sale->id;
+
+            ActivityBulkLogger::add(
+                'created',
+                'Sale',
+                $sale->id,
+                Auth::user()->id,
+                NULL,
+                NULL,
+                //$p->toArray(),
+                'New sale invoice, '.$sale->invoice_no.', is created.'
+            );
+
             DB::commit();
             return compact('status', 'sale_id');
         } catch (\Throwable $e) {
@@ -1249,6 +1263,7 @@ class SaleController extends Controller
                 }
             }
             $sale = Sale::find($id);
+            $original = $sale->getOriginal();
             $old_sub_account_id = $sale->payment_type == 'credit' ? config('global.sale_advance') : config('global.cash_sale');
             if ($sale->payment_type == 'cash') {
                 $old_cash_sale_account_id = config('global.cash_sale');
@@ -1349,9 +1364,53 @@ class SaleController extends Controller
 
             $sale->updated_at = time();
             $sale->updated_by = Auth::user()->id;
-            $sale->save();
+            //$sale->save();
 
             $warehouse_id = $sale->warehouse_id;
+
+
+
+            $product_before = DB::table('product_sale as sp')
+                                ->leftjoin('products as p', 'p.id', '=', 'sp.product_id')
+                                ->leftJoin('uoms as u', 'u.id', '=', 'sp.uom_id')
+                                ->where('sp.sale_id', $sale->id)
+                                ->select([
+                                    'sp.id as pivot_id',
+                                    'p.product_name',
+                                    'u.uom_name',
+                                    'sp.ctn',
+                                    'sp.product_quantity',
+                                    'sp.rate',
+                                    'sp.rate_fx',
+                                    'sp.actual_rate',
+                                    'sp.actual_rate_fx',
+                                    'sp.discount',
+                                    'sp.discount_fx',
+                                    'sp.other_discount',
+                                    'sp.other_discount_fx',
+                                    'sp.is_foc'
+                                ])
+                                ->get()
+                                ->mapWithKeys(function ($row) {
+
+                                    return [
+                                        $row->product_name.'_rid_'.$row->pivot_id => [
+                                            'uom_name' => $row->uom_name,
+                                            'ctn' => $row->ctn,
+                                            'product_quantity' => $row->product_quantity,
+                                            'rate' => $row->rate,
+                                            'rate_fx' => $row->rate_fx,
+                                            'actual_rate' => $row->actual_rate,
+                                            'actual_rate_fx' => $row->actual_rate_fx,
+                                            'discount' => $row->discount,
+                                            'discount_fx' => $row->discount_fx,
+                                            'other_discount' => $row->other_discount,
+                                            'other_discount_fx' => $row->other_discount_fx,
+                                            'is_foc' => $row->is_foc,
+                                        ]
+                                    ];
+                                })
+                                ->toArray();
 
             $cus=Customer::find($request->customer_id);
             $description=$sale->invoice_no.", Date ".$sale->invoice_date." by " .$cus->cus_name;
@@ -2193,6 +2252,66 @@ class SaleController extends Controller
             //end account
 
             $status = "success";
+
+            $product_after = DB::table('product_sale as sp')
+                                ->leftjoin('products as p', 'p.id', '=', 'sp.product_id')
+                                ->leftJoin('uoms as u', 'u.id', '=', 'sp.uom_id')
+                                ->where('sp.sale_id', $sale->id)
+                                ->select([
+                                    'sp.id as pivot_id',
+                                    'p.product_name',
+                                    'u.uom_name',
+                                    'sp.ctn',
+                                    'sp.product_quantity',
+                                    'sp.rate',
+                                    'sp.rate_fx',
+                                    'sp.actual_rate',
+                                    'sp.actual_rate_fx',
+                                    'sp.discount',
+                                    'sp.discount_fx',
+                                    'sp.other_discount',
+                                    'sp.other_discount_fx',
+                                    'sp.is_foc'
+                                ])
+                                ->get()
+                                ->mapWithKeys(function ($row) {
+
+                                    return [
+                                        $row->product_name.'_rid_'.$row->pivot_id => [
+                                            'uom_name' => $row->uom_name,
+                                            'ctn' => $row->ctn,
+                                            'product_quantity' => $row->product_quantity,
+                                            'rate' => $row->rate,
+                                            'rate_fx' => $row->rate_fx,
+                                            'actual_rate' => $row->actual_rate,
+                                            'actual_rate_fx' => $row->actual_rate_fx,
+                                            'discount' => $row->discount,
+                                            'discount_fx' => $row->discount_fx,
+                                            'other_discount' => $row->other_discount,
+                                            'other_discount_fx' => $row->other_discount_fx,
+                                            'is_foc' => $row->is_foc,
+                                        ]
+                                    ];
+                                })
+                                ->toArray();
+
+            $builder = (new ActivityDiffHelper())
+                    ->attributes($sale,$original)
+                    ->belongsToMany('products', $product_before, $product_after);
+
+            $log = $builder->build();
+            if(!empty($log['new']) || !empty($log['old'])) {
+                ActivityBulkLogger::add(
+                    'updated',
+                    'Sale',
+                    $sale->id,
+                    auth()->id(),
+                    $log['old'],
+                    $log['new'],
+                    'Sale invoice, '.$sale->invoice_no.', is updated.'
+                );
+            }
+
             DB::commit();
             return compact('status');
         } catch (\Throwable $e) {
@@ -3624,6 +3743,7 @@ class SaleController extends Controller
     public function destroy($id)
     {
         $sale = Sale::find($id);
+        $invoice_no = $sale->invoice_no;
 
         if ($sale->order_id != NULL) {
 
@@ -3706,6 +3826,16 @@ class SaleController extends Controller
         DB::table('sale_advances')
             ->where('sale_id', $id)
             ->delete();
+
+        ActivityBulkLogger::add(
+            'deleted',
+            'Sale',
+            $id,
+            Auth::user()->id,
+            NULL,
+            NULL,
+            'Sale invoice, '.$invoice_no.', is deleted.'
+        );
         return response(['message' => 'delete successful']);
     }
     //update delivery approval in sales table

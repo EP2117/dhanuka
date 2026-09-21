@@ -8,6 +8,9 @@ use App\Payment;
 use App\SubAccount;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use App\Services\ActivityBulkLogger;
+use App\Helper\ActivityDiffHelper;
+
 class PaymentController extends Controller
 {
     use Ledger;
@@ -97,6 +100,17 @@ class PaymentController extends Controller
 
         }
 
+        ActivityBulkLogger::add(
+            'created',
+            'Payment',
+            $payment->id,
+            Auth::user()->id,
+            NULL,
+            NULL,
+            //$user->toArray(),
+            'New payment, '.$payment->cash_payment_no.', is created.'
+        );
+
         return response()->json([
             'status'=>'success',
         ]);
@@ -108,10 +122,12 @@ class PaymentController extends Controller
     public function update($id,Request $request){
 //        dd($id);
 //        dd($request->all());
+        $obj = Payment::find($id);
+        $original = $obj->getOriginal();
         $validatedData = $request->validate([
             'cash_payment_no' => 'max:255|unique:payments,cash_payment_no,'.$id,
         ]);
-        Payment::whereId($id)->update([
+        $obj->update([
             'cash_payment_no'=>$request->cash_payment_no,
             'debit_id'=>$request->debit,
             'credit_id'=>$request->credit,
@@ -166,15 +182,45 @@ class PaymentController extends Controller
 //                'updated_by' => Auth::user()->id,
 //            ]);
         }
+
+        $builder = (new ActivityDiffHelper())
+                    ->attributes($obj,$original);
+
+        $log = $builder->build();
+        if(!empty($log['new']) || !empty($log['old'])) {
+            ActivityBulkLogger::add(
+                'updated',
+                'Payment',
+                $payment->id,
+                auth()->id(),
+                $log['old'],
+                $log['new'],
+                'Payment number, '.$payment->cash_payment_no.', is updated.'
+            );
+        }
+
         return response()->json([
             'status'=>'success',
         ]);
     }
     public function destroy($id){
-        Payment::whereId($id)->delete();
+        $obj = Payment::find($id);
+        $no = $obj->cash_payment_no;
+        $obj->delete();
+
         AccountTransition::where('payment_id',$id)
         ->where('status','payment')
         ->delete();
+
+        ActivityBulkLogger::add(
+            'deleted',
+            'Payment',
+            $id,
+            Auth::user()->id,
+            NULL,
+            NULL,
+            'Payment number, '.$no.', is deleted.'
+        );
 
     }
 }

@@ -14,6 +14,8 @@ use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
 use Maatwebsite\Excel\Facades\Excel;
 use Illuminate\Validation\ValidationException;
+use App\Services\ActivityBulkLogger;
+use App\Helper\ActivityDiffHelper;
 use DB;
 
 class CustomerReturnController extends Controller
@@ -146,6 +148,18 @@ class CustomerReturnController extends Controller
                 ]);
             }
             $status = "success";
+
+            ActivityBulkLogger::add(
+                'created',
+                'CustomerReturn',
+                $return->id,
+                Auth::user()->id,
+                NULL,
+                NULL,
+                //$p->toArray(),
+                'New customer return, '.$return->customer_return_no.', is created.'
+            );
+
             DB::commit();
             return compact('status');
         } catch (\Throwable $e) {
@@ -164,6 +178,7 @@ class CustomerReturnController extends Controller
         DB::beginTransaction();
         try {
             $return = CustomerReturn::with('sales')->find($id);
+            $original = $return->getOriginal();
             //$return->customer_return_no = $return_no;
             $return->return_date = $request->return_date;
             $return->customer_id = $request->customer_id;
@@ -172,6 +187,18 @@ class CustomerReturnController extends Controller
             $return->sub_account_id = $request->cash_bank_account;
             //$return->updated_by = Auth::user()->id;
             $return->save();
+
+            $sale_before = $return->sales()
+                                ->get()
+                                ->mapWithKeys(function ($row) {
+                                    return [
+                                                $row->invoice_no => [
+                                                    'return_amount'    => $row->pivot->return_amount,
+                                                ]
+                                            ];
+                                })
+                                ->toArray();
+
             $return_no = $return->customer_return_no;
             //dd($request->sale_bals);
             foreach($return->sales as $sale) {
@@ -221,6 +248,34 @@ class CustomerReturnController extends Controller
                 ]);
             }
             $status = "success";
+
+            $sale_after = $return->sales()
+                                ->get()
+                                ->mapWithKeys(function ($row) {
+                                    return [
+                                                $row->invoice_no => [
+                                                    'return_amount'    => $row->pivot->return_amount,
+                                                ]
+                                            ];
+                                })
+                                ->toArray();
+
+            $builder = (new ActivityDiffHelper())
+                    ->attributes($return,$original)
+                    ->belongsToMany('sales', $sale_before, $sale_after);
+
+            $log = $builder->build();
+            if(!empty($log['new']) || !empty($log['old'])) {
+                ActivityBulkLogger::add(
+                    'updated',
+                    'CustomerReturn',
+                    $return->id,
+                    auth()->id(),
+                    $log['old'],
+                    $log['new'],
+                    'Customer Return, '.$return->customer_return_no.', is updated.'
+                );
+            }
             DB::commit();
             return compact('status');
         } catch (\Throwable $e) {
@@ -243,7 +298,7 @@ class CustomerReturnController extends Controller
     public function destroy($id)
     {
         $return = CustomerReturn::with('sales')->find($id);
-
+        $return_no = $return->customer_return_no;
         foreach($return->sales as $sale) {
         	//update customer_return_amount in sales
         	$sobj = Sale::find($sale->id);
@@ -253,6 +308,16 @@ class CustomerReturnController extends Controller
 		}
 		AccountTransition::where('customer_return_id',$id)->delete();
         $return->sales()->detach();
+
+        ActivityBulkLogger::add(
+            'deleted',
+            'CustomerReturn',
+            $id,
+            Auth::user()->id,
+            NULL,
+            NULL,
+            'Customer Return, '.$return_no.', is deleted.'
+        );
 
         $return->delete();
 

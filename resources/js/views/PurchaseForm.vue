@@ -59,8 +59,7 @@
                                         name="warehouse_id" v-model="form.warehouse_id" style="width:100%" :disabled="isEdit || (user_role != 'admin' && user_role !='system')" required>
                                     <option value="">Select One</option>
                                     <template v-for="wh in warehouses">
-                                    <option  :value="wh.id" v-if="wh.warehouse_name == user_warehouse" selected disabled >{{wh.warehouse_name}}</option>
-                                    <option  :value="wh.id" v-else >{{wh.warehouse_name}}</option>
+                                    <option  :value="wh.id">{{wh.warehouse_name}}</option>
                                     </template>
                                 </select>
                             </div>
@@ -122,7 +121,7 @@
                                 <!--<a class="d-sm-inline-block btn btn-sm btn-primary shadow-sm bg-blue text-white"  v-if="((user_role == 'admin' || user_role == 'system') && !isDisabled) || (!isEdit)"  data-toggle="modal" data-target="#mix_form">
                                     <i class="fas fa-plus"></i> Add Mixed Product
                                 </a>-->
-                                <a class='d-sm-inline-block btn btn-sm btn-primary shadow-sm bg-blue text-white' title='Add Product' @click="addProduct()" v-if="((user_role == 'admin' || user_role == 'system' || user_role == 'office_user') && !isDisabled && user_role=='system') || (!isEdit)" style="verticle-align:middle"><i class='fas fa-plus'></i></a>
+                                <a class='d-sm-inline-block btn btn-sm btn-primary shadow-sm bg-blue text-white' title='Add Product' @click="addProduct()" v-if="((user_role == 'admin' || user_role == 'system' || user_role == 'office_user' || user_role == 'Account') && !isDisabled && user_role=='system') || (!isEdit)" style="verticle-align:middle"><i class='fas fa-plus'></i></a>
                                 <!--<a class='blue-icon' title='Add Product' @click="addProduct()" v-if="((user_role == 'admin' || user_role == 'system') && !isDisabled) || (!isEdit)" style="verticle-align:middle"><i class='fas fa-plus-square' style='font-size: 30px;'></i></a>-->
                                 <div style="display:none;">
                                     <select class="form-control txt_product"
@@ -345,7 +344,7 @@
                                 <input type="submit" class="btn btn-primary btn-sm" value="Save Entry"  :disabled = "isDisabled">
                             </div>
 
-                            <div class="col-md-12" v-if="(user_role == 'system' || user_role == 'admin') && isEdit && !isDisabled">
+                            <div class="col-md-12" v-if="(user_role == 'system' || user_role == 'admin' || user_role == 'Account') && isEdit && !isDisabled">
                                 <input type="submit" class="btn btn-primary btn-sm" value="Update">
                             </div>
 
@@ -556,7 +555,7 @@ export default {
         // this.form.office_sale_man_id = document.querySelector("meta[name='user-id-likelink']").getAttribute('content');
 
         this.user_role = document.querySelector("meta[name='user-role']").getAttribute('content');
-         if(this.user_role != "admin" && this.user_role != "system" && this.user_role != "office_user") {
+         if(this.user_role != "admin" && this.user_role != "system" && this.user_role != "office_user" && this.user_role != "Account") {
             var url =  window.location.origin;
             window.location.replace(url);
         }
@@ -808,7 +807,7 @@ export default {
                 app.calTotalAmountFx($(this));
             }
         });
-        $(document).on('keyup','#currency_rate',function(e) {
+        $(document).on('blur','#currency_rate',function(e) {
             var sub_total = 0;
             var sub_total_fx = 0;
             var qty = 0;
@@ -819,7 +818,7 @@ export default {
 
                     qty = document.getElementsByName('qty[]')[i].value == '' ? 0 : document.getElementsByName('qty[]')[i].value;
 
-                    document.getElementsByName('total_amount[]')[i].value = parseInt(qty) * parseInt(document.getElementsByName('unit_price[]')[i]);
+                    document.getElementsByName('total_amount[]')[i].value = parseInt(qty) * parseInt(document.getElementsByName('unit_price[]')[i].value);
 
                     //document.getElementsByName('total_amount[]')[i].value = parseInt(parseFloat(document.getElementsByName('total_amount_fx[]')[i].value) * parseFloat(c_rate));
 
@@ -860,8 +859,9 @@ export default {
             }***/
 
             if(app.prev_pay_amount != 0 || app.form.pay_amount != 0) {
+                var currency_rate = app.form.currency_rate == "" ? 0 : app.form.currency_rate;
                 if(app.prev_pay_amount != 0) {
-                    var currency_rate = app.form.currency_rate == "" ? 0 : app.form.currency_rate;
+                    
                     /**if(currency_rate != 0) {
                         var prev_pay_amt_fx = parseInt(app.prev_pay_amount)/parseFloat(currency_rate);
                         app.form.pay_amount = app.prev_pay_amount;
@@ -896,6 +896,14 @@ export default {
             } else {
                 app.form.pay_amount = 0;
                 app.form.pay_amount_fx = 0;
+            }
+                
+            if(app.isMMK) {
+                app.form.pay_amount = app.form.pay_amount;
+            } else {                    
+                //app.form.pay_amount_fx = app.form.pay_amount_fx;
+                app.form.pay_amount = app.decimalFormat(parseFloat(app.form.pay_amount_fx) * parseFloat(currency_rate));
+
             }
 
             app.form.balance_amount  = sub_total - (parseInt(app.form.pay_amount) + parseInt(discount));
@@ -1629,9 +1637,20 @@ export default {
         },
 
         initWarehouses() {
-            axios.get("/warehouses").then(({ data }) => (this.warehouses = data.data));
-            $("#warehouse_id").select2();
-            console.log(this.warehouses);
+            //axios.get("/warehouses").then(({ data }) => (this.warehouses = data.data));
+            //$("#warehouse_id").select2();
+            //console.log(this.warehouses);
+
+            axios.get('/warehouses').then(res => {
+                this.warehouses = res.data.data;
+                const found = this.warehouses.find(
+                    wh => wh.warehouse_name === this.user_warehouse
+                );
+                if (found) {
+                    this.form.warehouse_id = found.id;
+                    $("#warehouse_id").val(found.id).trigger('change');
+                }
+            });
         },
 
 
@@ -2046,7 +2065,7 @@ export default {
             axios.get("/purchase/" + id+'/edit')
                 .then(function(response) {
                     //prevent to Edit (save button permission)
-                    if(app.user_role == "admin" || app.user_role == "system" ) {
+                    if(app.user_role == "admin" || app.user_role == "system" || app.user_role == "Account" ) {
                         app.isDisabled = false;
                         console.log(app.isDisabled);
                         // if(response.data.purchase.collections.length == 0 && response.data.purchase.deliveries.length == 0 && response.data.purchase.delivery_approve == 0) {
@@ -2189,7 +2208,7 @@ export default {
                             var t4=document.createElement("input");
                             t4.name = "qty[]";
                             t4.id = "qty_"+row_id;
-                            t4.value = parseInt(product.pivot.product_quantity);
+                            t4.value = parseFloat(product.pivot.product_quantity);
                             t4.style = "width:150px;";
                             t4.className ="form-control decimal_no txt_qty";
                             if(parseInt(p_available_qty) <= 0) {
@@ -2503,7 +2522,7 @@ export default {
                                 var cell10=row.insertCell(5);
                                 cell10.className = "text-center";
                                 if(parseInt(p_available_qty) > 0 && app.user_role=='system') {
-                                    if((app.user_role == 'admin' || app.user_role == 'system') && !app.isDisabled)
+                                    if((app.user_role == 'admin' || app.user_role == 'system' || app.user_role == 'Account') && !app.isDisabled)
                                     {
                                         var row_action = "<a class='remove-exrow red-icon' title='Remove'><i class='fas fa-times-circle' style='font-size: 25px;'></i></a>";
                                     } else {
@@ -2581,7 +2600,7 @@ export default {
                                 cell10.className = "text-center";
                                 if(parseInt(p_available_qty) > 0 && app.user_role=='system') {
                                 
-                                    if((app.user_role == 'admin' || app.user_role == 'system') && !app.isDisabled)
+                                    if((app.user_role == 'admin' || app.user_role == 'system' || app.user_role == 'Account') && !app.isDisabled)
                                     {
                                         var row_action = "<a class='remove-exrow red-icon' title='Remove'><i class='fas fa-times-circle' style='font-size: 25px;'></i></a>";
                                     } else {
