@@ -63,6 +63,15 @@
                         </select>
                     </div>
 
+                    <div class="form-group col-md-4 col-lg-3">
+                        <label>Category</label>
+                        <select class="form-control categories"
+                            name="categories[]" id="categories" style="width:100%" multiple>
+                            <option value="">Select One</option>
+                            <option v-for="cat in categories">{{cat.category_name}}</option>
+                        </select>
+                    </div>
+
                     <!--<div class="form-group col-md-4 col-lg-3">
                         <label for="country_id">Country</label>
                         <select id="country_id" class="form-control"
@@ -291,6 +300,7 @@
                     sort_by: '',
                     order: '',
                     status: '',
+                    categories: [],
                 },
                 pagination: {
                     total: "",
@@ -313,6 +323,8 @@
                 user_role: '',
                 site_path: '',
                 storage_path: '',
+                selected_categories: [],
+                categories: [],
             };
         },
 
@@ -339,6 +351,31 @@
             app.initStates();
             app.initTownships();
             app.initTypes();
+            app.initCategories();
+
+            $(".categories").select2();                      
+
+            $(".categories").on("select2:select", function(e) {
+                var data = e.params.data;
+                app.selected_categories.push(data.id); 
+
+                var unique_categories = app.selected_categories.filter((a, b) => app.selected_categories.indexOf(a) === b);
+                // console.log(unique_invoices);
+                app.selected_categories = unique_categories;
+
+                $('.categories').val(app.selected_categories).trigger('change');
+            });
+
+            $(".categories").on("select2:unselect", function(e) {
+                var data = e.params.data;
+                var unique_categories = app.selected_categories.filter((a, b) => app.selected_categories.indexOf(a) === b);
+                app.selected_categories = unique_categories;
+                const index = app.selected_categories.indexOf(data.id);
+                if (index > -1) {
+                  app.selected_categories.splice(index, 1);
+                }
+                $('.categories').val(app.selected_categories).trigger('change');
+            });
 
             $("#customer_id").on("select2:select", function(e) {
 
@@ -369,6 +406,11 @@
         },
 
         methods: {
+
+            initCategories() {
+              axios.get("/categories").then(({ data }) => (this.categories = data.data));
+              $("#categories").select2();
+            },
 
             initTypes() {
               axios.get("/customer_type").then(({ data }) => (this.cus_types = data.data));
@@ -425,6 +467,14 @@
                 $("#loading").show();
                 let app = this;
 
+                app.search.categories = [];
+                $('#categories :selected').each(function() {                    
+                    app.search.categories.push($(this).val());                   
+                });
+
+                
+                var categories = app.search.categories.join(',');
+
                 var search =
                     "&cus_code=" +
                     app.search.cus_code +
@@ -438,6 +488,8 @@
                     app.search.township_id +
                     "&country_id=" +
                     app.search.country_id +
+                    "&categories=" +
+                    categories +
                     "&status=" +
                     app.search.status +
                     "&order=" +
@@ -472,6 +524,14 @@
 
                 let app = this;
 
+                app.search.categories = [];
+                $('#categories :selected').each(function() {                    
+                    app.search.categories.push($(this).val());                   
+                });
+
+                
+                var categories = app.search.categories.join(',');
+
                 var search =
                     "&cus_code=" +
                     app.search.cus_code +
@@ -485,6 +545,8 @@
                     app.search.township_id +
                     "&country_id=" +
                     app.search.country_id +
+                    "&categories=" +
+                    categories +
                     "&status=" +
                     app.search.status +
                     "&order=" +

@@ -299,7 +299,7 @@ class ProductController extends Controller
     {
         ini_set('memory_limit','-1');
         ini_set('max_execution_time', 300);
-        $data = Product::with('uom')->where('is_active',1)->get();
+        $data = Product::without('product_transition')->with('uom')->where('is_active',1)->get();
         return response(compact('data'), 200);
     }
 

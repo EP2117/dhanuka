@@ -35116,6 +35116,15 @@ __webpack_require__.r(__webpack_exports__);
 //
 //
 //
+//
+//
+//
+//
+//
+//
+//
+//
+//
 /* harmony default export */ __webpack_exports__["default"] = ({
   data: function data() {
     return {
@@ -35128,7 +35137,8 @@ __webpack_require__.r(__webpack_exports__);
         cus_type: "",
         sort_by: '',
         order: '',
-        status: ''
+        status: '',
+        categories: []
       },
       pagination: {
         total: "",
@@ -35150,7 +35160,9 @@ __webpack_require__.r(__webpack_exports__);
       customers: [],
       user_role: '',
       site_path: '',
-      storage_path: ''
+      storage_path: '',
+      selected_categories: [],
+      categories: []
     };
   },
   created: function created() {
@@ -35172,6 +35184,32 @@ __webpack_require__.r(__webpack_exports__);
     app.initStates();
     app.initTownships();
     app.initTypes();
+    app.initCategories();
+    $(".categories").select2();
+    $(".categories").on("select2:select", function (e) {
+      var data = e.params.data;
+      app.selected_categories.push(data.id);
+      var unique_categories = app.selected_categories.filter(function (a, b) {
+        return app.selected_categories.indexOf(a) === b;
+      }); // console.log(unique_invoices);
+
+      app.selected_categories = unique_categories;
+      $('.categories').val(app.selected_categories).trigger('change');
+    });
+    $(".categories").on("select2:unselect", function (e) {
+      var data = e.params.data;
+      var unique_categories = app.selected_categories.filter(function (a, b) {
+        return app.selected_categories.indexOf(a) === b;
+      });
+      app.selected_categories = unique_categories;
+      var index = app.selected_categories.indexOf(data.id);
+
+      if (index > -1) {
+        app.selected_categories.splice(index, 1);
+      }
+
+      $('.categories').val(app.selected_categories).trigger('change');
+    });
     $("#customer_id").on("select2:select", function (e) {
       var data = e.params.data;
       app.search.customer_id = data.id;
@@ -35195,42 +35233,51 @@ __webpack_require__.r(__webpack_exports__);
     });
   },
   methods: {
-    initTypes: function initTypes() {
+    initCategories: function initCategories() {
       var _this = this;
 
-      axios.get("/customer_type").then(function (_ref2) {
+      axios.get("/categories").then(function (_ref2) {
         var data = _ref2.data;
-        return _this.cus_types = data.data;
+        return _this.categories = data.data;
+      });
+      $("#categories").select2();
+    },
+    initTypes: function initTypes() {
+      var _this2 = this;
+
+      axios.get("/customer_type").then(function (_ref3) {
+        var data = _ref3.data;
+        return _this2.cus_types = data.data;
       }); //console.log(this.cus_types);
 
       $("#cus_type").select2();
     },
     initTownships: function initTownships() {
-      var _this2 = this;
+      var _this3 = this;
 
       if (this.search.state_id != "") {
-        axios.get("/township_by_state/" + this.search.state_id).then(function (_ref3) {
-          var data = _ref3.data;
-          return _this2.townships = data.data;
+        axios.get("/township_by_state/" + this.search.state_id).then(function (_ref4) {
+          var data = _ref4.data;
+          return _this3.townships = data.data;
         });
         $("#township_id").select2();
       }
     },
     initStates: function initStates() {
-      var _this3 = this;
+      var _this4 = this;
 
-      axios.get("/state").then(function (_ref4) {
-        var data = _ref4.data;
-        return _this3.states = data.data;
+      axios.get("/state").then(function (_ref5) {
+        var data = _ref5.data;
+        return _this4.states = data.data;
       });
       $("#state_id").select2();
     },
     initCountries: function initCountries() {
-      var _this4 = this;
+      var _this5 = this;
 
-      axios.get("/country").then(function (_ref5) {
-        var data = _ref5.data;
-        return _this4.countries = data.data;
+      axios.get("/country").then(function (_ref6) {
+        var data = _ref6.data;
+        return _this5.countries = data.data;
       });
       $("#country_id").select2();
     },
@@ -35261,7 +35308,12 @@ __webpack_require__.r(__webpack_exports__);
       var page = arguments.length > 0 && arguments[0] !== undefined ? arguments[0] : 1;
       $("#loading").show();
       var app = this;
-      var search = "&cus_code=" + app.search.cus_code + "&cus_name=" + app.search.cus_name + "&cus_type=" + app.search.cus_type + "&state_id=" + app.search.state_id + "&township_id=" + app.search.township_id + "&country_id=" + app.search.country_id + "&status=" + app.search.status + "&order=" + app.search.order + "&sort_by=" + app.search.sort_by;
+      app.search.categories = [];
+      $('#categories :selected').each(function () {
+        app.search.categories.push($(this).val());
+      });
+      var categories = app.search.categories.join(',');
+      var search = "&cus_code=" + app.search.cus_code + "&cus_name=" + app.search.cus_name + "&cus_type=" + app.search.cus_type + "&state_id=" + app.search.state_id + "&township_id=" + app.search.township_id + "&country_id=" + app.search.country_id + "&categories=" + categories + "&status=" + app.search.status + "&order=" + app.search.order + "&sort_by=" + app.search.sort_by;
       axios.get("/customer?page=" + page + search).then(function (response) {
         $("#loading").hide();
         var data = response.data.data;
@@ -35285,7 +35337,12 @@ __webpack_require__.r(__webpack_exports__);
     },
     exportExcel: function exportExcel() {
       var app = this;
-      var search = "&cus_code=" + app.search.cus_code + "&cus_name=" + app.search.cus_name + "&cus_type=" + app.search.cus_type + "&state_id=" + app.search.state_id + "&township_id=" + app.search.township_id + "&country_id=" + app.search.country_id + "&status=" + app.search.status + "&order=" + app.search.order + "&sort_by=" + app.search.sort_by;
+      app.search.categories = [];
+      $('#categories :selected').each(function () {
+        app.search.categories.push($(this).val());
+      });
+      var categories = app.search.categories.join(',');
+      var search = "&cus_code=" + app.search.cus_code + "&cus_name=" + app.search.cus_name + "&cus_type=" + app.search.cus_type + "&state_id=" + app.search.state_id + "&township_id=" + app.search.township_id + "&country_id=" + app.search.country_id + "&categories=" + categories + "&status=" + app.search.status + "&order=" + app.search.order + "&sort_by=" + app.search.sort_by;
       var baseurl = window.location.origin; //window.open(baseurl+'/customer_export?'+search);
 
       window.open(this.site_path + '/customer_export?' + search);
@@ -218826,6 +218883,27 @@ var render = function() {
                   return _c("option", { domProps: { value: tsp.id } }, [
                     _vm._v(_vm._s(tsp.township_name))
                   ])
+                })
+              ],
+              2
+            )
+          ]),
+          _vm._v(" "),
+          _c("div", { staticClass: "form-group col-md-4 col-lg-3" }, [
+            _c("label", [_vm._v("Category")]),
+            _vm._v(" "),
+            _c(
+              "select",
+              {
+                staticClass: "form-control categories",
+                staticStyle: { width: "100%" },
+                attrs: { name: "categories[]", id: "categories", multiple: "" }
+              },
+              [
+                _c("option", { attrs: { value: "" } }, [_vm._v("Select One")]),
+                _vm._v(" "),
+                _vm._l(_vm.categories, function(cat) {
+                  return _c("option", [_vm._v(_vm._s(cat.category_name))])
                 })
               ],
               2

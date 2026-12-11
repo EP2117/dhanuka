@@ -22,7 +22,7 @@ class CustomerExport implements FromView, WithTitle
     public function view(): View
     {
         $request = $this->request;
-        $data = Customer::select([
+        $data = Customer::with('categories')->select([
                   'customers.*',
                   'customer_types.customer_type_name',
                   'countries.country_name',
@@ -33,6 +33,12 @@ class CustomerExport implements FromView, WithTitle
         $data->leftjoin('countries', 'countries.id','customers.country_id');
         $data->leftjoin('states', 'states.id','customers.state_id');
         $data->leftjoin('townships', 'townships.id','customers.township_id');
+        if($request->categories != "") {
+            $data->whereHas('categories', function ($query) use ($request) {
+                $cat_arr = explode(',', $request->categories);
+                $query->whereIn('category_name',$cat_arr);
+            });
+        }
         if($request->cus_name != "") {
             $data->where('cus_name', 'LIKE', '%'.$request->cus_name.'%');
         }

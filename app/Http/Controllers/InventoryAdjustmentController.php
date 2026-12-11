@@ -31,7 +31,8 @@ class InventoryAdjustmentController extends Controller
         // if ($request->has('limit')) {
         //     $limit = $request->limit;
         // }
-
+        ini_set('memory_limit', '-1');
+        ini_set('max_execution_time', 480);
         $login_year = Session::get('loginYear');
 
        	$data = InventoryAdjustment::with('products','warehouse','branch');
@@ -291,6 +292,8 @@ class InventoryAdjustmentController extends Controller
         $adjustment->updated_by = Auth::user()->id;
         $adjustment->save();
         $adjustment_id = $id;
+
+        $adjustment_no = $adjustment->invoice_no;
         $ex_pivot_arr = $request->ex_product_pivot;
 
         $product_before = DB::table('product_inventory_adjustment as ip')
